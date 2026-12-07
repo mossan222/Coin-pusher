@@ -7,6 +7,7 @@ import {
   type SeAssetKey,
 } from './AudioAssetManager.ts';
 import { BgmSynth, type BgmScene } from './BgmSynth.ts';
+import { playRetroArcadeFanfare, type FanfarePlaybackHandle } from './RetroFanfareSynth.ts';
 
 interface ExternalBgmTrack {
   readonly key: BgmAssetKey;
@@ -53,6 +54,7 @@ export class SoundEngine {
   private loopTimerId: number | null = null;
   private pausedLoopRemainingSec: number | null = null;
   private synthPauseTimerId: number | null = null;
+  private activeFanfare: FanfarePlaybackHandle | null = null;
   private onAssetsUpdatedHandler: (() => void) | null = null;
 
   private muted = false;
@@ -581,40 +583,14 @@ export class SoundEngine {
   }
 
   /**
-   * 当選・確変突入・JP ファンファーレ（se_fanfare があれば優先使用）
+   * 当選・確変突入・JP ファンファーレ
+   * （se_fanfare.mp3 が配置されていれば優先再生、未配置時は 90年代レトロアーケード風約 5.5 秒ファンファーレ）
    */
   public playFanfare(isSuper: boolean): void {
     if (this.playExternalSe('se_fanfare', { gain: 0.9, priority: true })) return;
     if (!this.canPlay(true)) return;
-    const ctx = this.ctx!;
-    const t = ctx.currentTime;
-
-    const notes = isSuper
-      ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
-      : [523.25, 659.25, 783.99, 1046.5];
-
-    notes.forEach((freq, idx) => {
-      const start = t + idx * 0.075;
-      const duration = idx === notes.length - 1 ? 0.55 : 0.16;
-
-      const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
-      const gain = ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, start);
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2800, start);
-
-      gain.gain.setValueAtTime(0.16, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.seGain!);
-      this.trackVoice(osc, start, duration + 0.02);
-    });
+    this.activeFanfare?.stop(0.05);
+    this.activeFanfare = playRetroArcadeFanfare(this.ctx!, this.seGain!, isSuper);
   }
 
   /**
@@ -673,6 +649,8 @@ export class SoundEngine {
       window.clearTimeout(this.synthPauseTimerId);
       this.synthPauseTimerId = null;
     }
+    this.activeFanfare?.stop(0);
+    this.activeFanfare = null;
     this.externalBgmSessionId += 1;
     this.stopExternalBgm(0);
     this.bgmSynth?.dispose();

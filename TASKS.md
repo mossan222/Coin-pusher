@@ -190,3 +190,11 @@
 - [x] [AI] 設定モーダル下部クレジットフッター・SW `/audio/` Network First 化・`ver 1.0.2` 更新＆検証
   - 対象ファイル: `src/ui/HudOverlay.ts`, `src/main.ts`, `public/sw.js`, `public/audio/README.txt`, `package.json`, `TASKS.md`
   - 完了条件: 音源未使用時はフッター非表示・適用時は控えめ表示となり、テスト MP3 配置時／空状態ともにエラーゼロで `typecheck`・`build`・実機確認を通過する。
+
+---
+
+## v1.0.3 — 90年代アーケード風レトロ・ファンファーレ刷新
+
+- [x] [AI] 90年代メダルポーカー筐体風レトロ FM／電子オルガン調ファンファーレ（約 5.5 秒・C メジャー・約 140 BPM）の実装と `SoundEngine` 統合
+  - 対象ファイル: `src/audio/RetroFanfareSynth.ts`, `src/audio/SoundEngine.ts`, `package.json`, `public/sw.js`, `TASKS.md`
+  - 完了条件: `se_fanfare.mp3` 未配置時は上昇アルペジオ・メジャー和音リズム・トレモロ＆ビブラート付きフィニッシュ和音の約 5.5 秒ファンファーレが鳴り、配置時は外部音源が優先される。
