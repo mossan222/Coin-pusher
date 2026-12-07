@@ -16,7 +16,8 @@ export type ModelAssetId =
   | 'chucker'
   | 'slot_unit'
   | 'roulette_wheel'
-  | 'hopper_chute';
+  | 'hopper_chute'
+  | 'arcade_env';
 
 interface ModelSpec {
   readonly id: ModelAssetId;
@@ -33,6 +34,7 @@ const MODEL_SPECS: readonly ModelSpec[] = [
   { id: 'slot_unit', expectedSize: [2.24, 0.84, 0.44] },
   { id: 'roulette_wheel', expectedSize: [1.96, 1.96, 0.25] },
   { id: 'hopper_chute', expectedSize: [0.50, 0.44, 0.50] },
+  { id: 'arcade_env', expectedSize: [28.8, 9.8, 28.4] },
 ];
 
 /** スロットユニット操作用ハンドル */
@@ -54,6 +56,20 @@ export interface RouletteRefs {
   readonly rotor: THREE.Object3D;
   readonly pin: THREE.Object3D;
   readonly ledRingMaterial: THREE.MeshStandardMaterial;
+}
+
+/** ゲーセン背景の発光マテリアル参照 */
+export interface EnvEmissiveEntry {
+  readonly material: THREE.MeshStandardMaterial;
+  readonly baseIntensity: number;
+}
+
+/** ゲームセンター背景環境アセット参照 */
+export interface ArcadeEnvRefs {
+  readonly group: THREE.Group;
+  readonly emissiveEntries: readonly EnvEmissiveEntry[];
+  readonly detailObjects: readonly THREE.Object3D[];
+  readonly envMeshes: readonly THREE.Mesh[];
 }
 
 /**
@@ -1051,6 +1067,146 @@ export class AssetRegistry {
     group.add(aimGuide);
 
     return group;
+  }
+
+  /**
+   * ゲームセンター 3D 背景環境を生成する（arcade_env.glb 優先・ブラックアウト＆軽量モード対応）
+   */
+  public createArcadeEnvGroup(): ArcadeEnvRefs {
+    const emissiveMap = new Map<THREE.MeshStandardMaterial, number>();
+    const detailObjects: THREE.Object3D[] = [];
+    const envMeshes: THREE.Mesh[] = [];
+
+    const loaded = this.cloneModelScene('arcade_env');
+    const group = loaded ?? new THREE.Group();
+    group.name = loaded ? 'ArcadeEnvGLB' : 'ArcadeEnvProvisional';
+
+    if (!loaded) {
+      // 未配置時の簡易ダークフロアフォールバック
+      const floor = new THREE.Mesh(
+        new THREE.BoxGeometry(28, 0.2, 26),
+        new THREE.MeshStandardMaterial({ color: 0x090e1c, roughness: 0.55, metalness: 0.1 })
+      );
+      floor.position.set(0, -1.25, -3.5);
+      group.add(floor);
+    }
+
+    // 吊り下げネオン看板プレート用の文字テクスチャを追加（白飛びしない emissive 0.65）
+    const signSpecs = [
+      {
+        faceName: 'EnvSign_Center_Face',
+        w: 3.62,
+        h: 0.90,
+        x: 0.0,
+        y: 4.65,
+        z: -9.67,
+        rotYDeg: 0,
+        title: 'MEDAL JACKPOT',
+        accent: '#fbbf24',
+        bg: '#1c1204',
+      },
+      {
+        faceName: 'EnvSign_Left_Face',
+        w: 2.52,
+        h: 0.64,
+        x: -5.2 + 0.125 * Math.sin(THREE.MathUtils.degToRad(20)),
+        y: 3.65,
+        z: -5.6 + 0.125 * Math.cos(THREE.MathUtils.degToRad(20)),
+        rotYDeg: 20,
+        title: 'GAME ZONE',
+        accent: '#38bdf8',
+        bg: '#041624',
+      },
+      {
+        faceName: 'EnvSign_Right_Face',
+        w: 2.52,
+        h: 0.64,
+        x: 5.2 + 0.125 * Math.sin(THREE.MathUtils.degToRad(-20)),
+        y: 3.65,
+        z: -5.6 + 0.125 * Math.cos(THREE.MathUtils.degToRad(-20)),
+        rotYDeg: -20,
+        title: 'ARCADE',
+        accent: '#f472b6',
+        bg: '#240519',
+      },
+    ] as const;
+
+    for (const s of signSpecs) {
+      const oldFace = group.getObjectByName(s.faceName);
+      if (oldFace) oldFace.visible = false;
+
+      const tex = this.createNeonSignTexture(s.title, s.accent, s.bg);
+      const signMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.65,
+        roughness: 0.45,
+        metalness: 0.1,
+      });
+      const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), signMat);
+      signMesh.name = `${s.faceName}_Text`;
+      signMesh.position.set(s.x, s.y, s.z);
+      signMesh.rotation.y = THREE.MathUtils.degToRad(s.rotYDeg);
+      group.add(signMesh);
+    }
+
+    group.traverse((obj) => {
+      if (obj.name.startsWith('Env_Detail_')) {
+        detailObjects.push(obj);
+      }
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.castShadow = false;
+      envMeshes.push(obj);
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+        const emissiveSum = mat.emissive.r + mat.emissive.g + mat.emissive.b;
+        if (mat.emissiveIntensity > 0.01 && emissiveSum > 0.01) {
+          const clampedBase = Math.min(0.85, mat.emissiveIntensity);
+          mat.emissiveIntensity = clampedBase;
+          emissiveMap.set(mat, clampedBase);
+        }
+      }
+    });
+
+    const emissiveEntries: EnvEmissiveEntry[] = Array.from(emissiveMap.entries()).map(
+      ([material, baseIntensity]) => ({ material, baseIntensity })
+    );
+
+    return { group, emissiveEntries, detailObjects, envMeshes };
+  }
+
+  /**
+   * ゲーセン吊り下げ看板用の発光文字 CanvasTexture を生成する
+   */
+  private createNeonSignTexture(label: string, accent: string, bg: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+      ctx.font = '900 50px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 2);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
   }
 
   /**

@@ -8,6 +8,7 @@ import { CONFIG } from '../core/Config.ts';
 import type { QualityPreset } from '../core/GameState.ts';
 import {
   AssetRegistry,
+  type ArcadeEnvRefs,
   type ChuckerRefs,
   type RouletteRefs,
   type SlotUnitRefs,
@@ -31,6 +32,7 @@ export class SceneManager {
   public readonly victoryParticles: VictoryParticles;
 
   private readonly container: HTMLElement;
+  private readonly arcadeEnv: ArcadeEnvRefs;
   private readonly pusherMesh: THREE.Group;
   private readonly shooterMesh: THREE.Group;
   private readonly composer: EffectComposer;
@@ -47,8 +49,8 @@ export class SceneManager {
     const height = container.clientHeight || window.innerHeight;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x090c14);
-    this.scene.fog = new THREE.Fog(0x090c14, 12, 32);
+    this.scene.background = new THREE.Color(0x060913);
+    this.scene.fog = new THREE.FogExp2(0x060913, 0.042);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -100,7 +102,10 @@ export class SceneManager {
     this.scene.add(slotSpot);
     this.scene.add(slotSpot.target);
 
-    // 仮筐体・プッシャー・連動チャッカー・スロット・ルーレット・ホッパー・シューターをシーンへ追加
+    // ゲームセンター背景環境・筐体・プッシャー・連動チャッカー・スロット・ルーレット・ホッパー・シューターを追加
+    this.arcadeEnv = this.assets.createArcadeEnvGroup();
+    this.scene.add(this.arcadeEnv.group);
+
     const cabinet = this.assets.createCabinetGroup();
     this.scene.add(cabinet);
 
@@ -158,6 +163,7 @@ export class SceneManager {
       chuckerLed: this.chucker.ledMaterial,
       rouletteLedRing: this.rouletteUnit.ledRingMaterial,
       bloomPass: this.bloomPass,
+      envEmissives: this.arcadeEnv.emissiveEntries,
     });
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -174,6 +180,14 @@ export class SceneManager {
     this.victoryParticles.setEnabled(!useLow);
     this.renderer.shadowMap.enabled = !useLow;
     this.renderer.shadowMap.needsUpdate = true;
+
+    for (const detail of this.arcadeEnv.detailObjects) {
+      detail.visible = !useLow;
+    }
+    for (const mesh of this.arcadeEnv.envMeshes) {
+      mesh.receiveShadow = !useLow;
+    }
+
     this.handleResize();
   }
 

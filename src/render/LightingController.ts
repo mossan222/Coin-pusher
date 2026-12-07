@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import type { EnvEmissiveEntry } from './AssetRegistry.ts';
 
 export type LightingPreset =
   | 'NORMAL'
@@ -19,6 +20,7 @@ export interface SceneLights {
   readonly chuckerLed: THREE.MeshStandardMaterial;
   readonly rouletteLedRing: THREE.MeshStandardMaterial;
   readonly bloomPass: UnrealBloomPass;
+  readonly envEmissives?: readonly EnvEmissiveEntry[];
 }
 
 /**
@@ -105,6 +107,7 @@ export class LightingController {
         let ledInt = 0;
         let ledHex = 0x38bdf8;
         let bloom = 0.14;
+        let envEmissiveFactor = 0;
 
         if (bt < 0.22) {
           envInt = 0.008;
@@ -118,6 +121,7 @@ export class LightingController {
           ledInt = pulse * 0.42;
           ledHex = pulse2 > pulse1 ? 0xfbbf24 : 0x38bdf8;
           bloom = 0.14 + pulse * 0.1;
+          envEmissiveFactor = pulse * 0.08;
         } else {
           const rise = Math.min(1, (bt - 2.5) / 0.7);
           const eased = rise * rise;
@@ -126,6 +130,7 @@ export class LightingController {
           ledInt = eased * 0.85;
           ledHex = 0xfef08a;
           bloom = 0.16 + eased * 0.2;
+          envEmissiveFactor = eased * 0.28;
         }
 
         this.lights.scene.environmentIntensity = envInt;
@@ -143,6 +148,7 @@ export class LightingController {
         this.lights.rouletteLedRing.emissive.setHex(ledHex);
         this.lights.rouletteLedRing.emissiveIntensity = ledInt * 0.65;
         this.lights.chuckerLed.emissiveIntensity = ledInt * 0.5;
+        this.applyEnvEmissiveScale(envEmissiveFactor);
         break;
       }
 
@@ -163,6 +169,7 @@ export class LightingController {
         this.lights.rouletteLedRing.emissive.setHex(0xf59e0b);
         this.lights.rouletteLedRing.color.setHex(0xf59e0b);
         this.lights.rouletteLedRing.emissiveIntensity = 1.05;
+        this.applyEnvEmissiveScale(0.7);
         break;
       }
 
@@ -184,6 +191,7 @@ export class LightingController {
         });
         this.lights.rouletteLedRing.emissive.setHex(0x38bdf8);
         this.lights.rouletteLedRing.emissiveIntensity = 0.95;
+        this.applyEnvEmissiveScale(0.5);
         break;
       }
 
@@ -210,6 +218,7 @@ export class LightingController {
         this.lights.rouletteLedRing.emissive.setHSL(baseHue, 1.0, 0.52);
         this.lights.rouletteLedRing.color.copy(this.lights.rouletteLedRing.emissive);
         this.lights.rouletteLedRing.emissiveIntensity = 1.35;
+        this.applyEnvEmissiveScale(0.95 + flash * 0.15);
         break;
       }
 
@@ -232,6 +241,7 @@ export class LightingController {
         this.lights.rouletteLedRing.emissive.setHex(0xff2a85);
         this.lights.rouletteLedRing.color.setHex(0xff2a85);
         this.lights.rouletteLedRing.emissiveIntensity = 1.0;
+        this.applyEnvEmissiveScale(1.0);
         break;
       }
 
@@ -254,6 +264,7 @@ export class LightingController {
         this.lights.rouletteLedRing.emissive.setHex(0xf59e0b);
         this.lights.rouletteLedRing.color.setHex(0xf59e0b);
         this.lights.rouletteLedRing.emissiveIntensity = 0.85;
+        this.applyEnvEmissiveScale(1.0);
         break;
       }
     }
@@ -268,6 +279,14 @@ export class LightingController {
         this.lights.chuckerLed.emissive.setHex(this.feverActive ? 0xff4d6d : 0x00f5d4);
         this.lights.chuckerLed.emissiveIntensity = 1.35;
       }
+    }
+  }
+
+  private applyEnvEmissiveScale(factor: number): void {
+    const entries = this.lights.envEmissives;
+    if (!entries) return;
+    for (const entry of entries) {
+      entry.material.emissiveIntensity = entry.baseIntensity * factor;
     }
   }
 }

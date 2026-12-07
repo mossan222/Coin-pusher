@@ -106,17 +106,21 @@ export class CameraDirector {
     let lerpSpeed = 5.0;
 
     if (this.mode === 'TITLE') {
-      // タイトル待機中: 筐体を中心に緩やかなデモオービットカメラワーク
+      // タイトル待機中: 周囲のゲーセン空間・他筐体・看板も見渡せる緩やかなデモオービット
       this.titleElapsedSec += dtSeconds;
-      const swingX = Math.sin(this.titleElapsedSec * 0.38) * (this.aspect < 1.0 ? 0.55 : 0.95);
-      const bobY = Math.sin(this.titleElapsedSec * 0.26) * 0.22;
-      const zoomZ = Math.cos(this.titleElapsedSec * 0.38) * 0.35;
+      const swingX = Math.sin(this.titleElapsedSec * 0.36) * (this.aspect < 1.0 ? 0.75 : 1.35);
+      const bobY = Math.sin(this.titleElapsedSec * 0.24) * 0.25;
+      const zoomZ = Math.cos(this.titleElapsedSec * 0.36) * 0.4;
       this.desiredPos.set(
         this.playPos.x + swingX,
-        this.playPos.y + 0.25 + bobY,
-        this.playPos.z + 0.55 + zoomZ
+        this.playPos.y + 0.35 + bobY,
+        this.playPos.z + 0.85 + zoomZ
       );
-      this.desiredTarget.set(0, this.playTarget.y + 0.15, this.playTarget.z - 0.15);
+      this.desiredTarget.set(
+        swingX * 0.22,
+        this.playTarget.y + 0.3,
+        this.playTarget.z - 0.55
+      );
       lerpSpeed = 3.2;
     } else if (this.mode === 'BLACKOUT') {
       // ブラックアウト暗転中: 3.2秒かけてじわじわズームインし期待感を高める

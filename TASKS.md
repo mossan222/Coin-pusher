@@ -223,3 +223,17 @@
 - [x] [AI] デフォルト音量を BGM `0.82`（82%）／SE `0.40`（40%）へ更新（既存セーブ移行含む）および `ver 1.1.0` 更新・実機確認
   - 対象ファイル: `src/core/Config.ts`, `src/storage/SaveManager.ts`, `src/ui/HudOverlay.ts`, `package.json`, `public/sw.js`, `TASKS.md`
   - 完了条件: 初回起動・旧セーブ移行・リセットのいずれでも BGM 82% / SE 40% となり、`typecheck`・`build`・PC横／スマホ縦検証を通過する。
+
+---
+
+## v1.2.0 — ゲームセンター 3D 背景環境（`arcade_env.glb`）追加
+
+- [x] [Blender] ゲームセンター空間モデル `public/models/arcade_env.glb` の制作・視点確認・書き出し（5,000 tris 以内）
+  - 対象ファイル: `public/models/arcade_env.glb`
+  - 完了条件: 1 BU = 1.0 m・+Y Up でフロア・他筐体・柱・壁・天井梁／ダクト・吊り看板が 1,440 tris・白飛び抑えめで書き出される。
+- [x] [AI] `AssetRegistry` 読込・ネオン看板文字・`FogExp2`・ブラックアウト暗転連動・軽量品質最適化・タイトルカメラ調整
+  - 対象ファイル: `src/render/AssetRegistry.ts`, `src/render/LightingController.ts`, `src/render/SceneManager.ts`, `src/render/CameraDirector.ts`
+  - 完了条件: 深いダークネイビー空間とフォグの中に背景が映え、ブラックアウトで背景も暗転し、軽量設定で装飾削減、PC横・スマホ縦で視界遮蔽・FPS大幅低下ゼロ。
+- [x] [AI] Service Worker・`ver 1.2.0` 更新および最終検証
+  - 対象ファイル: `package.json`, `public/sw.js`, `TASKS.md`
+  - 完了条件: `typecheck`・`build`・ブラウザ実機検証（タイトル／プレイ／ブラックアウト／軽量）がエラーゼロで完了する。
