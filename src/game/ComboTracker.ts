@@ -29,13 +29,13 @@ export class ComboTracker {
 
     let milestoneLabel: string | null = null;
     if (this.count === 10) {
-      milestoneLabel = '10 COMBO!';
+      milestoneLabel = '10 コンボ！';
     } else if (this.count === 30) {
-      milestoneLabel = '30 CHAIN!!';
+      milestoneLabel = '30 コンボ達成!!';
     } else if (this.count === 50) {
-      milestoneLabel = '50 FEVER CHAIN!!';
+      milestoneLabel = '50 コンボ フィーバー!!';
     } else if (this.count >= 100 && this.count % 50 === 0) {
-      milestoneLabel = `${this.count} AVALANCHE!!!`;
+      milestoneLabel = `${this.count} コンボ 雪崩フィーバー!!!`;
     }
 
     this.eventBus.emit('combo:updated', { count: this.count, milestoneLabel });

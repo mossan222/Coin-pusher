@@ -7,6 +7,10 @@ const SAVE_SCHEMA_VERSION = 1;
 export interface PersistedSettings {
   soundEnabled: boolean;
   volume: number;
+  bgmEnabled: boolean;
+  bgmVolume: number;
+  seEnabled: boolean;
+  seVolume: number;
   quality: QualityPreset;
   autoSwing: boolean;
   autoDrop: boolean;
@@ -57,7 +61,11 @@ export class SaveManager {
       jpHistory: [],
       settings: {
         soundEnabled: true,
-        volume: 0.7,
+        volume: 0.75,
+        bgmEnabled: true,
+        bgmVolume: 0.45,
+        seEnabled: true,
+        seVolume: 0.75,
         quality: 'auto',
         autoSwing: false,
         autoDrop: false,
@@ -127,7 +135,20 @@ export class SaveManager {
             typeof parsed.settings?.soundEnabled === 'boolean'
               ? parsed.settings.soundEnabled
               : true,
-          volume: Math.min(1, Math.max(0, num(parsed.settings?.volume, 0.7))),
+          volume: Math.min(1, Math.max(0, num(parsed.settings?.volume, 0.75))),
+          bgmEnabled:
+            typeof parsed.settings?.bgmEnabled === 'boolean'
+              ? parsed.settings.bgmEnabled
+              : true,
+          bgmVolume: Math.min(1, Math.max(0, num(parsed.settings?.bgmVolume, 0.45))),
+          seEnabled:
+            typeof parsed.settings?.seEnabled === 'boolean'
+              ? parsed.settings.seEnabled
+              : true,
+          seVolume: Math.min(
+            1,
+            Math.max(0, num(parsed.settings?.seVolume, num(parsed.settings?.volume, 0.75)))
+          ),
           quality,
           autoSwing: Boolean(parsed.settings?.autoSwing),
           autoDrop: Boolean(parsed.settings?.autoDrop),

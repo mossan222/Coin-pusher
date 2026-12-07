@@ -3,7 +3,7 @@
  * 座標系: 右手系 Y-up (1 unit = 1.0 m)、原点 (0, 0, 0) = 下段フィールド上面中央
  */
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION: string = __APP_VERSION__;
 
 /** バックボード上のピン配置座標 */
 export interface PinSpec {
@@ -23,18 +23,18 @@ export interface JpPocketDef {
 
 /** 12ポケット ルーレット配列（時計回りに配置） */
 export const JP_POCKETS: readonly JpPocketDef[] = [
-  { kind: 'GRAND_JP', label: 'GRAND JACKPOT', shortLabel: 'GRAND', color: '#f59e0b', amount: 0 },
-  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
-  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
-  { kind: 'FEVER_40', label: 'FEVER +40', shortLabel: 'FEVER', color: '#db2777', amount: 40 },
-  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
-  { kind: 'MINI_JP', label: 'MINI JACKPOT', shortLabel: 'MINI', color: '#9333ea', amount: 120 },
-  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
-  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
-  { kind: 'FEVER_40', label: 'FEVER +40', shortLabel: 'FEVER', color: '#db2777', amount: 40 },
-  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
-  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
-  { kind: 'MINI_JP', label: 'MINI JACKPOT', shortLabel: 'MINI', color: '#9333ea', amount: 120 },
+  { kind: 'GRAND_JP', label: 'グランドジャックポット', shortLabel: 'グランド', color: '#f59e0b', amount: 0 },
+  { kind: 'WIN_30', label: '30枚獲得', shortLabel: '30枚', color: '#2563eb', amount: 30 },
+  { kind: 'WIN_60', label: '60枚獲得', shortLabel: '60枚', color: '#059669', amount: 60 },
+  { kind: 'FEVER_40', label: '確変ボーナス', shortLabel: '確変40', color: '#db2777', amount: 40 },
+  { kind: 'WIN_30', label: '30枚獲得', shortLabel: '30枚', color: '#2563eb', amount: 30 },
+  { kind: 'MINI_JP', label: 'ミニジャックポット', shortLabel: 'ミニJP', color: '#9333ea', amount: 120 },
+  { kind: 'WIN_60', label: '60枚獲得', shortLabel: '60枚', color: '#059669', amount: 60 },
+  { kind: 'WIN_30', label: '30枚獲得', shortLabel: '30枚', color: '#2563eb', amount: 30 },
+  { kind: 'FEVER_40', label: '確変ボーナス', shortLabel: '確変40', color: '#db2777', amount: 40 },
+  { kind: 'WIN_30', label: '30枚獲得', shortLabel: '30枚', color: '#2563eb', amount: 30 },
+  { kind: 'WIN_60', label: '60枚獲得', shortLabel: '60枚', color: '#059669', amount: 60 },
+  { kind: 'MINI_JP', label: 'ミニジャックポット', shortLabel: 'ミニJP', color: '#9333ea', amount: 120 },
 ];
 
 export const CONFIG = {
@@ -46,6 +46,9 @@ export const CONFIG = {
     FAILSAFE_MIN_Y: -5.0,
     FAILSAFE_MAX_ABS_X: 5.0,
     FAILSAFE_MAX_ABS_Z: 5.0,
+    STUCK_UPPER_MIN_Y: 0.48,
+    STUCK_SPEED_THRESHOLD: 0.28,
+    STUCK_TIMEOUT_SEC: 1.6,
   },
   MEDAL: {
     RADIUS: 0.17,
@@ -73,7 +76,7 @@ export const CONFIG = {
     INITIAL_PROGRESSIVE: 300,
     MAX_PROGRESSIVE: 1500,
     ADD_PER_INSERT: 0.5,
-    PAYOUT_INTERVAL_SEC: 0.045,
+    PAYOUT_INTERVAL_SEC: 0.055,
     ROULETTE_Y: 4.70,
     ROULETTE_Z: -1.50,
     ROULETTE_RADIUS: 0.92,
@@ -112,27 +115,25 @@ export const CONFIG = {
   CABINET: {
     BACK_WALL_Z: -1.50,
     BACK_WALL_HEIGHT: 3.00,
-    FRONT_GLASS_Z: -1.24,
+    FRONT_GLASS_Z: -0.98,
     FRONT_GLASS_MIN_Y: 1.15,
     FRONT_GLASS_MAX_Y: 3.00,
     SIDE_WALL_X: 1.70,
     GUTTER_OUTER_X: 2.18,
     SHOOTER_Y: 2.65,
-    SHOOTER_Z: -1.36,
+    SHOOTER_Z: -1.26,
     SHOOTER_MIN_X: -1.35,
     SHOOTER_MAX_X: 1.35,
     FIRE_COOLDOWN_MS: 180,
-    PIN_RADIUS: 0.045,
+    PIN_RADIUS: 0.032,
     PINS: [
-      { x: -0.90, y: 2.10 },
-      { x: -0.30, y: 2.10 },
-      { x: 0.30, y: 2.10 },
-      { x: 0.90, y: 2.10 },
-      { x: -1.20, y: 1.65 },
-      { x: -0.60, y: 1.65 },
-      { x: 0.00, y: 1.65 },
-      { x: 0.60, y: 1.65 },
-      { x: 1.20, y: 1.65 },
+      { x: -0.74, y: 2.16 },
+      { x: 0.00, y: 2.16 },
+      { x: 0.74, y: 2.16 },
+      { x: -1.10, y: 1.48 },
+      { x: -0.37, y: 1.48 },
+      { x: 0.37, y: 1.48 },
+      { x: 1.10, y: 1.48 },
     ] as readonly PinSpec[],
   },
   SLOT: {
@@ -145,10 +146,10 @@ export const CONFIG = {
     PAYOUT_ODD: 28,
     PAYOUT_SEVEN: 50,
     PAYOUT_BALL: 12,
-    PAYOUT_INTERVAL_SEC: 0.055,
-    HOPPER_X_OFFSET: 0.85,
-    HOPPER_Y: 2.55,
-    HOPPER_Z: -1.34,
+    PAYOUT_INTERVAL_SEC: 0.065,
+    HOPPER_X_OFFSET: 0.90,
+    HOPPER_Y: 2.45,
+    HOPPER_Z: -0.78,
   },
   COMBO: {
     WINDOW_SEC: 1.5,

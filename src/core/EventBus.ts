@@ -23,6 +23,7 @@ export interface GameEventMap {
     symbols: readonly [SlotSymbol, SlotSymbol, SlotSymbol];
     payout: number;
     feverChangedTo: boolean;
+    wasFever: boolean;
   };
   'slot:lose': void;
   'fever:changed': { active: boolean };

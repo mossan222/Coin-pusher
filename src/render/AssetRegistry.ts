@@ -670,9 +670,10 @@ export class AssetRegistry {
         ctx.strokeStyle = '#f472b6';
         ctx.stroke();
 
-        ctx.font = 'bold 42px "Segoe UI", sans-serif';
+        ctx.font =
+          '900 40px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
         ctx.fillStyle = '#ffffff';
-        ctx.fillText('BALL', 0, 68);
+        ctx.fillText('ボール', 0, 68);
       } else {
         ctx.font = '900 156px "Segoe UI", sans-serif';
         ctx.lineWidth = 10;
@@ -998,8 +999,8 @@ export class AssetRegistry {
       ctx.textBaseline = 'middle';
       ctx.font =
         pocket.kind === 'GRAND_JP'
-          ? '900 48px "Segoe UI", sans-serif'
-          : '800 44px "Segoe UI", sans-serif';
+          ? '900 38px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif'
+          : '800 42px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = 'rgba(0,0,0,0.65)';
       ctx.lineWidth = 6;

@@ -142,3 +142,37 @@
 - [x] [AI] `v0.4.0` バージョン表記更新
   - 対象ファイル（予定）: `package.json`, `src/core/Config.ts`
   - 完了条件: `package.json` およびアプリ内定数のバージョン表記が `0.4.0` に更新されている。
+
+---
+
+## v1.0.0 — 本番公開仕上げ（日本語化・隠しデバッグ・Web Audio BGM・PWA対応）
+
+- [x] [AI] UI・HUD・演出テロップ・コンボ・3D盤面表記の完全日本語化およびバージョン表記の単一管理（`ver 0.4.1` → `ver 1.0.0`）
+  - 対象ファイル: `package.json`, `vite.config.ts`, `src/core/Config.ts`, `src/ui/HudOverlay.ts`, `src/main.ts`, `src/game/ComboTracker.ts`, `src/render/AssetRegistry.ts`
+  - 完了条件: 全ゲーム内テキストが日本語化され、右下の独立バッジに現在バージョンが常時表示される。
+- [x] [AI] デバッグ機能の隠しコマンド化（`Shift + D` およびバージョン表記 2 秒以内 5 連打トグル＋スマホ対応ミニボタン）
+  - 対象ファイル: `src/ui/TouchControls.ts`, `src/ui/HudOverlay.ts`, `src/main.ts`, `index.html`
+  - 完了条件: 初期状態でデバッグUI・キーが無効化され、隠しコマンド実行時のみ表示＆動作する。
+- [x] [AI] Web Audio API シーン連動ループ BGM（通常・確変・JP）・BGM/SE個別音量設定・バックグラウンド自動停止実装
+  - 対象ファイル: `src/audio/BgmSynth.ts`, `src/audio/SoundEngine.ts`, `src/storage/SaveManager.ts`, `src/ui/HudOverlay.ts`, `src/main.ts`
+  - 完了条件: 状態に応じて3パターンのループ BGM が遷移し、タブ非アクティブ／スリープ時に `AudioContext` が自動停止・復帰する。
+- [x] [AI] PWA 対応（ネオン＆ゴールド調アイコン生成・`manifest.webmanifest`・OGP/メタタグ・`sw.js` キャッシュ配信）
+  - 対象ファイル: `scripts/generate-icons.mjs`, `public/icons/*`, `public/manifest.webmanifest`, `public/sw.js`, `index.html`, `src/main.ts`
+  - 完了条件: Manifest と Service Worker がエラーなく認識され、アプリ本体および `.glb` モデルがキャッシュ配信される。
+- [x] [確認] `v1.0.0` 本番公開前総合動作確認（型チェック・ビルド・隠しコマンド・BGM遷移＆自動停止・PWA認識）
+  - 対象ファイル: プロジェクト全体・ブラウザ実行環境
+  - 完了条件: `typecheck` / `build` がエラーゼロで通過し、PC横・スマホ縦の両画面ですべての機能が正常動作する。
+
+---
+
+## v1.0.1 — 外部音源（.mp3 / .ogg）差し替え＆自動フォールバック対応
+
+- [x] [AI] `public/audio/` ディレクトリ・`README.txt` 作成および `virtual:audio-manifest` Vite プラグイン実装（404 ゼロ設計）
+  - 対象ファイル: `public/audio/README.txt`, `vite.config.ts`, `src/vite-env.d.ts`
+  - 完了条件: 実在する `.mp3` / `.ogg` ファイルのみがスキャンされ、未配置ファイルへの無駄な 404 リクエストが発生しない。
+- [x] [AI] `AudioAssetManager` による `AudioBuffer` 非同期読み込みと個別シンセフォールバック統合
+  - 対象ファイル: `src/audio/AudioAssetManager.ts`, `src/audio/BgmSynth.ts`, `src/audio/SoundEngine.ts`
+  - 完了条件: 外部 BGM 3 種・SE 8 種が配置ファイル単位で切り替わり、コイン系 SE のピッチランダム化（0.92〜1.08）・同時発音制限・コンプレッサーによる音割れ防止・クロスフェードが機能する。
+- [x] [AI] Service Worker・`ver 1.0.1` バージョン更新および空状態／1ファイル配置切替テスト
+  - 対象ファイル: `package.json`, `public/sw.js`, `TASKS.md`
+  - 完了条件: `typecheck` / `build` がエラーゼロで通り、空状態でエラーゼロ・テスト `.mp3` 配置で該当音のみ切り替わることが確認できる。

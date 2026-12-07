@@ -322,10 +322,10 @@ export class JackpotSystem {
 
     if (pocket.kind === 'GRAND_JP') {
       amount = Math.round(this.gameState.jpProgressive);
-      this.gameState.recordJackpotWin('GRAND JP', amount, true);
+      this.gameState.recordJackpotWin('グランドJP', amount, true);
       isAvalanche = true;
     } else if (pocket.kind === 'MINI_JP') {
-      this.gameState.recordJackpotWin('MINI JP', amount, false);
+      this.gameState.recordJackpotWin('ミニJP', amount, false);
       isAvalanche = true;
     } else if (pocket.kind === 'FEVER_40') {
       this.gameState.setFeverMode(true);

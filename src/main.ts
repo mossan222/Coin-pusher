@@ -12,7 +12,20 @@ import { AssetRegistry } from './render/AssetRegistry.ts';
 import { SceneManager } from './render/SceneManager.ts';
 import { SaveManager, type PersistedSettings } from './storage/SaveManager.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
-import { TouchControls } from './ui/TouchControls.ts';
+import { TouchControls, type DebugKey } from './ui/TouchControls.ts';
+
+/**
+ * PWA 用 Service Worker を登録する
+ */
+function registerServiceWorker(): void {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('/sw.js').catch((err) => {
+        console.warn('Service Worker registration failed:', err);
+      });
+    });
+  }
+}
 
 /**
  * メダル投入時の縦向き初期姿勢（X軸回り+90度）
@@ -43,8 +56,22 @@ async function bootstrap(): Promise<void> {
   const physicsWorld = await PhysicsWorld.create();
   const cabinetColliders = new CabinetColliders(physicsWorld);
   const soundEngine = new SoundEngine();
-  soundEngine.setVolume(settings.volume);
-  soundEngine.setMuted(!settings.soundEnabled);
+  const applyAudioSettingsToEngine = (): void => {
+    soundEngine.setBgmVolume(settings.bgmVolume, false);
+    soundEngine.setBgmEnabled(settings.bgmEnabled);
+    soundEngine.setSeVolume(settings.seVolume, false);
+    soundEngine.setSeEnabled(settings.seEnabled);
+    soundEngine.setMuted(!settings.soundEnabled);
+  };
+  applyAudioSettingsToEngine();
+
+  const getAudioUiPayload = () => ({
+    muted: soundEngine.isMuted(),
+    bgmEnabled: soundEngine.isBgmEnabled(),
+    bgmVolume: soundEngine.getBgmVolume(),
+    seEnabled: soundEngine.isSeEnabled(),
+    seVolume: soundEngine.getSeVolume(),
+  });
 
   const medalAssets = sceneManager.assets.createMedalAssets();
   const medalPool = new MedalPool(
@@ -87,21 +114,80 @@ async function bootstrap(): Promise<void> {
   let avalancheCamTimerSec = 0;
 
   let controls: TouchControls;
+  let debugMode = false;
+
+  const syncBgmScene = (): void => {
+    if (jackpotSystem.isRouletteActive() || avalancheCamTimerSec > 0) {
+      soundEngine.setBgmScene('jackpot');
+    } else if (gameState.feverMode) {
+      soundEngine.setBgmScene('fever');
+    } else {
+      soundEngine.setBgmScene('normal');
+    }
+  };
+
+  const triggerDebugAction = (key: DebugKey): void => {
+    if (!debugMode) return;
+    soundEngine.unlock();
+    if (key === '1') {
+      slotSystem.handleChuckerPass();
+    } else if (key === '2') {
+      slotSystem.forceDebugSpin('blackout_fever');
+    } else if (key === '3') {
+      slotSystem.forceDebugSpin('normal_win');
+    } else if (key === '4') {
+      jackpotSystem.spawnDebugEdgeBall();
+      hud.spawnFloatingGain('ボール出現！');
+    } else if (key === '5') {
+      jackpotSystem.startRoulette(true);
+    } else if (key === '6') {
+      payoutRemaining = 0;
+      gameState.pendingPayout = 0;
+      gameState.credits = 0;
+      eventBus.emit('credits:changed', { credits: 0, delta: 0 });
+      saveManager.saveNow(gameState, settings);
+    }
+  };
 
   const hud = new HudOverlay(container, {
     onToggleMute: () => {
       soundEngine.unlock();
       const muted = soundEngine.toggleMute();
       settings.soundEnabled = !muted;
-      hud.setAudioUiState(muted, soundEngine.getVolume());
+      hud.setAudioUiState(getAudioUiPayload());
       saveManager.saveNow(gameState, settings);
     },
-    onVolumeChange: (vol) => {
+    onToggleBgm: () => {
       soundEngine.unlock();
-      soundEngine.setVolume(vol);
-      settings.volume = soundEngine.getVolume();
-      settings.soundEnabled = !soundEngine.isMuted();
-      hud.setAudioUiState(soundEngine.isMuted(), soundEngine.getVolume());
+      const next = !soundEngine.isBgmEnabled();
+      soundEngine.setBgmEnabled(next);
+      settings.bgmEnabled = next;
+      hud.setAudioUiState(getAudioUiPayload());
+      saveManager.saveNow(gameState, settings);
+    },
+    onBgmVolumeChange: (vol) => {
+      soundEngine.unlock();
+      soundEngine.setBgmVolume(vol);
+      settings.bgmVolume = soundEngine.getBgmVolume();
+      settings.bgmEnabled = soundEngine.isBgmEnabled();
+      hud.setAudioUiState(getAudioUiPayload());
+      saveManager.scheduleSave(gameState, settings, 500);
+    },
+    onToggleSe: () => {
+      soundEngine.unlock();
+      const next = !soundEngine.isSeEnabled();
+      soundEngine.setSeEnabled(next);
+      settings.seEnabled = next;
+      hud.setAudioUiState(getAudioUiPayload());
+      saveManager.saveNow(gameState, settings);
+    },
+    onSeVolumeChange: (vol) => {
+      soundEngine.unlock();
+      soundEngine.setSeVolume(vol);
+      settings.seVolume = soundEngine.getSeVolume();
+      settings.seEnabled = soundEngine.isSeEnabled();
+      settings.volume = settings.seVolume;
+      hud.setAudioUiState(getAudioUiPayload());
       saveManager.scheduleSave(gameState, settings, 500);
     },
     onRecharge: () => {
@@ -109,7 +195,7 @@ async function bootstrap(): Promise<void> {
       if (gameState.credits > 0) return;
       gameState.applyRecharge(CONFIG.GAME.RECHARGE_AMOUNT);
       soundEngine.playChucker();
-      hud.showBanner(`+${CONFIG.GAME.RECHARGE_AMOUNT} RECHARGE!`, 'win', 1.4);
+      hud.showBanner(`無料リチャージ！ +${CONFIG.GAME.RECHARGE_AMOUNT}枚`, 'win', 1.4);
       saveManager.saveNow(gameState, settings);
     },
     onToggleAutoSwing: () => {
@@ -135,18 +221,18 @@ async function bootstrap(): Promise<void> {
       const fresh = saveManager.resetAll();
       saveManager.applyToGameState(fresh, gameState);
       Object.assign(settings, fresh.settings);
-      soundEngine.setVolume(settings.volume);
-      soundEngine.setMuted(!settings.soundEnabled);
+      applyAudioSettingsToEngine();
+      syncBgmScene();
       controls.setAutoSwing(settings.autoSwing);
       controls.setAutoDrop(settings.autoDrop);
       applyQuality(settings.quality);
       sceneManager.lighting.setFeverActive(gameState.feverMode);
       sceneManager.lighting.restoreBasePreset();
-      hud.setAudioUiState(soundEngine.isMuted(), soundEngine.getVolume());
+      hud.setAudioUiState(getAudioUiPayload());
       hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
       hud.setQualityUiState(settings.quality);
       hud.syncModalData(gameState);
-      hud.showBanner('DATA RESET', 'reach', 1.2);
+      hud.showBanner('データを初期化しました', 'reach', 1.2);
     },
     onModalToggle: (isOpen) => {
       controls.setInputBlocked(isOpen);
@@ -154,7 +240,20 @@ async function bootstrap(): Promise<void> {
         hud.syncModalData(gameState);
       }
     },
+    onToggleDebug: () => {
+      toggleDebugMode();
+    },
+    onDebugKey: (key) => {
+      triggerDebugAction(key);
+    },
   });
+
+  const toggleDebugMode = (): void => {
+    debugMode = !debugMode;
+    controls.setDebugEnabled(debugMode);
+    hud.setDebugMode(debugMode);
+    hud.showBanner(debugMode ? 'デバッグモード：ON' : 'デバッグモード：OFF', 'reach', 1.1);
+  };
 
   controls = new TouchControls({
     target: sceneManager.renderer.domElement,
@@ -186,37 +285,25 @@ async function bootstrap(): Promise<void> {
       });
     },
     onDebugKey: (key) => {
-      soundEngine.unlock();
-      if (key === '1') {
-        slotSystem.handleChuckerPass();
-      } else if (key === '2') {
-        slotSystem.forceDebugSpin('blackout_fever');
-      } else if (key === '3') {
-        slotSystem.forceDebugSpin('normal_win');
-      } else if (key === '4') {
-        jackpotSystem.spawnDebugEdgeBall();
-        hud.spawnFloatingGain('BALL SPAWN!');
-      } else if (key === '5') {
-        jackpotSystem.startRoulette(true);
-      } else if (key === '6') {
-        payoutRemaining = 0;
-        gameState.pendingPayout = 0;
-        gameState.credits = 0;
-        eventBus.emit('credits:changed', { credits: 0, delta: 0 });
-        saveManager.saveNow(gameState, settings);
-      }
+      triggerDebugAction(key);
+    },
+    onToggleDebug: () => {
+      toggleDebugMode();
     },
   });
 
+  controls.setDebugEnabled(debugMode);
   controls.setAutoSwing(settings.autoSwing);
   controls.setAutoDrop(settings.autoDrop);
   applyQuality(settings.quality);
 
-  hud.setAudioUiState(soundEngine.isMuted(), soundEngine.getVolume());
+  hud.setDebugMode(debugMode);
+  hud.setAudioUiState(getAudioUiPayload());
   hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
   hud.setQualityUiState(settings.quality);
   sceneManager.lighting.setFeverActive(gameState.feverMode);
   sceneManager.lighting.restoreBasePreset();
+  syncBgmScene();
 
   // チャッカー二重カウント防止用の通過済みハンドル＆クールダウン管理
   const passedChuckerHandles = new Set<number>();
@@ -227,9 +314,12 @@ async function bootstrap(): Promise<void> {
     onRouletteTick: () => soundEngine.playRouletteTick(),
     onBlackout: () => {
       sceneManager.lighting.setPreset('BLACKOUT');
+      hud.showBanner('ブラックアウト発生！', 'seven', 0.9);
+      soundEngine.setBgmDucked(true);
       soundEngine.playBlackout();
     },
     onPayout: (amount, isAvalanche) => {
+      soundEngine.setBgmDucked(false);
       sceneManager.lighting.setFeverActive(gameState.feverMode);
       sceneManager.lighting.setPreset('JACKPOT', isAvalanche ? 3.8 : 2.6);
       sceneManager.victoryParticles.burst(isAvalanche ? 110 : 60, isAvalanche);
@@ -249,6 +339,7 @@ async function bootstrap(): Promise<void> {
       } else {
         sceneManager.cameraDirector.setMode('PLAY');
       }
+      syncBgmScene();
       saveManager.saveNow(gameState, settings);
     },
   });
@@ -262,7 +353,7 @@ async function bootstrap(): Promise<void> {
     sceneManager.lighting.flashChucker();
     soundEngine.playChucker();
     if (overflowBonus > 0) {
-      hud.spawnFloatingGain(`STOCK MAX +${overflowBonus}`);
+      hud.spawnFloatingGain(`保留満タン +${overflowBonus}枚`);
     }
   });
 
@@ -274,18 +365,25 @@ async function bootstrap(): Promise<void> {
     if (jackpotSystem.isRouletteActive()) return;
     sceneManager.lighting.setPreset('REACH');
     soundEngine.playReach();
-    if (reachType !== 'sp_blackout') {
-      hud.showBanner(reachType === 'long' ? 'LONG REACH!' : 'REACH!', 'reach', 1.4);
+    if (reachType === 'sp_blackout') {
+      hud.showBanner('激アツ！', 'seven', 0.8);
+    } else if (reachType === 'long') {
+      hud.showBanner('ロングリーチ！', 'reach', 1.5);
+    } else {
+      hud.showBanner('リーチ！', 'reach', 1.3);
     }
   });
 
   eventBus.on('slot:blackout', () => {
     if (jackpotSystem.isRouletteActive()) return;
     sceneManager.lighting.setPreset('BLACKOUT');
+    hud.showBanner('ブラックアウト発生！', 'seven', 0.95);
+    soundEngine.setBgmDucked(true);
     soundEngine.playBlackout();
   });
 
-  eventBus.on('slot:win', ({ kind, payout, feverChangedTo }) => {
+  eventBus.on('slot:win', ({ kind, payout, feverChangedTo, wasFever }) => {
+    soundEngine.setBgmDucked(false);
     sceneManager.lighting.setFeverActive(feverChangedTo);
     sceneManager.lighting.setPreset('JACKPOT', 2.8);
     sceneManager.victoryParticles.burst(kind === 'seven' ? 95 : 55, kind === 'seven');
@@ -298,35 +396,40 @@ async function bootstrap(): Promise<void> {
     gameState.pendingPayout = payoutRemaining;
 
     if (kind === 'seven') {
-      hud.showBanner(`777 JP CHANCE!! +${payout}`, 'seven', 2.6);
+      hud.showBanner(`777 ジャックポットチャンス！ +${payout}枚`, 'seven', 2.6);
       jackpotSystem.startRoulette(false);
     } else if (kind === 'odd') {
-      hud.showBanner(`FEVER RUSH!! +${payout}`, 'fever', 2.4);
+      const feverLabel = wasFever ? '確変継続！' : '確変突入！';
+      hud.showBanner(`${feverLabel} +${payout}枚`, 'fever', 2.4);
     } else if (kind === 'ball') {
-      hud.showBanner(`BALL BONUS! +${payout}`, 'win', 2.1);
+      hud.showBanner(`ボールボーナス！ +${payout}枚`, 'win', 2.1);
       jackpotSystem.spawnFromTop();
     } else {
-      hud.showBanner(`WIN! +${payout}`, 'win', 2.0);
+      hud.showBanner(`大当たり！ +${payout}枚`, 'win', 2.0);
     }
 
+    syncBgmScene();
     saveManager.scheduleSave(gameState, settings, 1200);
   });
 
   eventBus.on('slot:lose', () => {
+    soundEngine.setBgmDucked(false);
     if (!jackpotSystem.isRouletteActive()) {
       sceneManager.lighting.restoreBasePreset();
+      syncBgmScene();
     }
   });
 
   eventBus.on('fever:changed', ({ active }) => {
     sceneManager.lighting.setFeverActive(active);
+    syncBgmScene();
   });
 
   eventBus.on('ball:won', ({ step, bonus, triggerJp }) => {
     soundEngine.playBallWon();
-    hud.spawnFloatingGain(`BALL +${bonus}`);
+    hud.spawnFloatingGain(`ボール +${bonus}枚`);
     if (!triggerJp) {
-      hud.showBanner(`BALL GET! (${step}/${CONFIG.BALL.STEPS_FOR_JP})`, 'reach', 1.6);
+      hud.showBanner(`ボール獲得！（${step}/${CONFIG.BALL.STEPS_FOR_JP}）`, 'reach', 1.6);
     }
     saveManager.saveNow(gameState, settings);
   });
@@ -334,13 +437,23 @@ async function bootstrap(): Promise<void> {
   eventBus.on('jp:start', () => {
     sceneManager.cameraDirector.setMode('ROULETTE');
     sceneManager.lighting.setPreset('ROULETTE');
-    hud.showBanner('JACKPOT CHANCE!!', 'seven', 2.2);
+    soundEngine.setBgmDucked(false);
+    syncBgmScene();
+    hud.showBanner('ジャックポットチャンス！', 'seven', 2.2);
   });
 
-  eventBus.on('jp:result', ({ kind, label, amount }) => {
+  eventBus.on('jp:result', ({ kind, amount }) => {
     const isGrand = kind === 'GRAND_JP';
     const style = isGrand ? 'seven' : kind === 'FEVER_40' ? 'fever' : 'win';
-    hud.showBanner(`${label}! +${amount}`, style, 3.2);
+    let text = `${amount}枚獲得！`;
+    if (kind === 'GRAND_JP') {
+      text = `ジャックポット獲得！ +${amount}枚`;
+    } else if (kind === 'MINI_JP') {
+      text = `ミニジャックポット獲得！ +${amount}枚`;
+    } else if (kind === 'FEVER_40') {
+      text = `確変突入！ +${amount}枚`;
+    }
+    hud.showBanner(text, style, 3.2);
   });
 
   eventBus.on('combo:updated', ({ count, milestoneLabel }) => {
@@ -354,7 +467,9 @@ async function bootstrap(): Promise<void> {
   gameState.setPhase('PLAYING');
   hud.update(gameState, 60, 0, false);
 
-  console.info(`Coin Pusher v${APP_VERSION} initialized (${gameState.activeMedals} medals)`);
+  console.info(
+    `3D コインプッシャー ver ${APP_VERSION} 初期化完了 (初期メダル ${gameState.activeMedals} 枚)`
+  );
 
   let lastTimeMs = performance.now();
   let physicsElapsedSec = 0;
@@ -385,26 +500,33 @@ async function bootstrap(): Promise<void> {
         if (gameState.phase === 'JP_PAYOUT') {
           gameState.setPhase('PLAYING');
         }
+        syncBgmScene();
       }
     }
     sceneManager.cameraDirector.update(dtSec);
 
-    // ルーレット演出完了後に上部左右ホッパーから大量メダルを放出（上限到達時は直接加算）
+    // ルーレット演出完了後に上部左右ホッパーから大量メダルを分散放出（上限到達時は直接加算）
     if (payoutRemaining > 0 && !jackpotSystem.isRouletteActive()) {
       payoutTimerSec += dtSec;
       while (payoutRemaining > 0 && payoutTimerSec >= payoutInterval) {
         payoutTimerSec -= payoutInterval;
         hopperToggle = !hopperToggle;
         const side = hopperToggle ? 1 : -1;
-        const spawnX = side * CONFIG.SLOT.HOPPER_X_OFFSET + (Math.random() - 0.5) * 0.35;
+        const spawnX = side * CONFIG.SLOT.HOPPER_X_OFFSET + (Math.random() - 0.5) * 0.56;
+        const spawnY = CONFIG.SLOT.HOPPER_Y + (Math.random() - 0.5) * 0.16;
+        const spawnZ = CONFIG.SLOT.HOPPER_Z + (Math.random() - 0.5) * 0.28;
 
         const spawned = medalPool.spawnMedal({
           x: spawnX,
-          y: CONFIG.SLOT.HOPPER_Y,
-          z: CONFIG.SLOT.HOPPER_Z + (Math.random() - 0.5) * 0.04,
+          y: spawnY,
+          z: spawnZ,
           rot: VERTICAL_MEDAL_ROT,
-          linvel: { x: -side * 0.3, y: -2.0, z: 0.35 },
-          angvel: { x: 0, y: (Math.random() - 0.5) * 3.0, z: (Math.random() - 0.5) * 4.0 },
+          linvel: {
+            x: -side * (0.2 + Math.random() * 0.4),
+            y: -2.8 - Math.random() * 0.8,
+            z: 0.15 + Math.random() * 0.35,
+          },
+          angvel: { x: 0, y: (Math.random() - 0.5) * 3.5, z: (Math.random() - 0.5) * 5.0 },
         });
 
         if (!spawned) {
@@ -460,6 +582,7 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    medalPool.resolveUpperStuckMedals(dtSec);
     medalPool.collectOutOfBounds();
     gameState.activeMedals = medalPool.getActiveCount();
 
@@ -483,12 +606,27 @@ async function bootstrap(): Promise<void> {
   const handleEmergencySave = (): void => {
     saveManager.saveNow(gameState, settings);
   };
+  const handleBackgroundSuspend = (): void => {
+    handleEmergencySave();
+    soundEngine.suspendForBackground();
+  };
+  const handleForegroundResume = (): void => {
+    if (!document.hidden) {
+      soundEngine.resumeFromBackground();
+    }
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      handleEmergencySave();
+      handleBackgroundSuspend();
+    } else {
+      handleForegroundResume();
     }
   });
-  window.addEventListener('pagehide', handleEmergencySave);
+  window.addEventListener('pagehide', handleBackgroundSuspend);
+  window.addEventListener('blur', () => soundEngine.suspendForBackground());
+  window.addEventListener('focus', handleForegroundResume);
+  window.addEventListener('pageshow', handleForegroundResume);
 
   window.addEventListener('beforeunload', () => {
     handleEmergencySave();
@@ -501,4 +639,5 @@ async function bootstrap(): Promise<void> {
   });
 }
 
+registerServiceWorker();
 void bootstrap();

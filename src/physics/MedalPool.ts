@@ -8,6 +8,7 @@ interface MedalSlot {
   body: RAPIER.RigidBody | null;
   colliderHandle: number;
   forceSync: boolean;
+  stuckSeconds: number;
 }
 
 export interface SpawnTransform {
@@ -70,6 +71,7 @@ export class MedalPool {
         body: null,
         colliderHandle: -1,
         forceSync: false,
+        stuckSeconds: 0,
       };
       this.mesh.setMatrixAt(i, this.tmpMatrix);
     }
@@ -144,6 +146,7 @@ export class MedalPool {
     slot.body = body;
     slot.colliderHandle = handle;
     slot.forceSync = true;
+    slot.stuckSeconds = 0;
 
     this.colliderToSlot.set(handle, idx);
     this.activeCount += 1;
@@ -266,6 +269,53 @@ export class MedalPool {
   }
 
   /**
+   * 上部ピンゾーン等で一定時間静止したメダルを検知し、ランダムインパルスで強制落下させる
+   */
+  public resolveUpperStuckMedals(dtSeconds: number): number {
+    let unstuckCount = 0;
+    const minY = CONFIG.PHYSICS.STUCK_UPPER_MIN_Y;
+    const maxSpeedSq =
+      CONFIG.PHYSICS.STUCK_SPEED_THRESHOLD * CONFIG.PHYSICS.STUCK_SPEED_THRESHOLD;
+
+    for (let i = 0; i < this.capacity; i++) {
+      const slot = this.slots[i];
+      if (!slot.active || !slot.body) continue;
+
+      const pos = slot.body.translation();
+      if (pos.y <= minY) {
+        slot.stuckSeconds = 0;
+        continue;
+      }
+
+      const vel = slot.body.linvel();
+      const speedSq = vel.x * vel.x + vel.y * vel.y + vel.z * vel.z;
+      if (slot.body.isSleeping() || speedSq < maxSpeedSq) {
+        slot.stuckSeconds += dtSeconds;
+        if (slot.stuckSeconds >= CONFIG.PHYSICS.STUCK_TIMEOUT_SEC) {
+          slot.body.wakeUp();
+          const impulseX = (Math.random() - 0.5) * 0.45;
+          slot.body.applyImpulse({ x: impulseX, y: -0.65, z: 0.25 }, true);
+          slot.body.setAngvel(
+            {
+              x: (Math.random() - 0.5) * 4.0,
+              y: (Math.random() - 0.5) * 4.0,
+              z: (Math.random() - 0.5) * 5.0,
+            },
+            true
+          );
+          slot.stuckSeconds = 0;
+          slot.forceSync = true;
+          unstuckCount += 1;
+        }
+      } else {
+        slot.stuckSeconds = 0;
+      }
+    }
+
+    return unstuckCount;
+  }
+
+  /**
    * 物理剛体の現在姿勢を InstancedMesh へ同期する（スリープ剛体はスキップ）
    */
   public syncRender(): void {
@@ -311,6 +361,7 @@ export class MedalPool {
     slot.body = null;
     slot.colliderHandle = -1;
     slot.forceSync = false;
+    slot.stuckSeconds = 0;
 
     this.tmpMatrix.compose(this.tmpPos.set(0, -100, 0), this.tmpQuat.identity(), this.scaleZero);
     this.mesh.setMatrixAt(idx, this.tmpMatrix);

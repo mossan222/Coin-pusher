@@ -75,7 +75,7 @@ export class CabinetColliders {
       .setRestitution(CONFIG.LOWER_TABLE.RESTITUTION);
     world.createCollider(lowerDesc, fixedBody);
 
-    // 2. 奥壁兼バックボード（底面 Y = 0.225、プッシャー上のメダルを押し出す壁）
+    // 2. 奥壁兼バックボード（底面 Y = 0.225、低摩擦でメダルが滑らかに落ちる壁）
     const backWallDesc = RAPIER.ColliderDesc.cuboid(
       3.60 / 2,
       CONFIG.CABINET.BACK_WALL_HEIGHT / 2,
@@ -86,15 +86,15 @@ export class CabinetColliders {
         0.225 + CONFIG.CABINET.BACK_WALL_HEIGHT / 2,
         CONFIG.CABINET.BACK_WALL_Z - 0.08
       )
-      .setFriction(0.25)
-      .setRestitution(0.15);
+      .setFriction(0.03)
+      .setRestitution(0.12);
     world.createCollider(backWallDesc, fixedBody);
 
     // 3. 上段左右サイドガイド（上段のメダルが直接左右へ落ちないようにする）
     for (const sign of [-1, 1] as const) {
       const upperSideDesc = RAPIER.ColliderDesc.cuboid(0.05 / 2, 3.0 / 2, 1.85 / 2)
         .setTranslation(sign * (CONFIG.CABINET.SIDE_WALL_X + 0.025), 0.225 + 1.5, -0.675)
-        .setFriction(0.25)
+        .setFriction(0.03)
         .setRestitution(0.12);
       world.createCollider(upperSideDesc, fixedBody);
     }
@@ -103,12 +103,12 @@ export class CabinetColliders {
     for (const sign of [-1, 1] as const) {
       const outerWallDesc = RAPIER.ColliderDesc.cuboid(0.14 / 2, 4.0 / 2, 2.85 / 2)
         .setTranslation(sign * (CONFIG.CABINET.GUTTER_OUTER_X + 0.07), 1.2, -0.175)
-        .setFriction(0.2)
+        .setFriction(0.04)
         .setRestitution(0.1);
       world.createCollider(outerWallDesc, fixedBody);
     }
 
-    // 5. 前面投入ガイド（投入されたメダルが前へ飛び出すのを防ぐ透明板）
+    // 5. 前面投入ガイド（投入されたメダルが前へ飛び出すのを防ぐ低摩擦透明板）
     const glassHeight =
       CONFIG.CABINET.FRONT_GLASS_MAX_Y - CONFIG.CABINET.FRONT_GLASS_MIN_Y;
     const glassDesc = RAPIER.ColliderDesc.cuboid(
@@ -121,11 +121,11 @@ export class CabinetColliders {
         CONFIG.CABINET.FRONT_GLASS_MIN_Y + glassHeight / 2,
         CONFIG.CABINET.FRONT_GLASS_Z
       )
-      .setFriction(0.15)
-      .setRestitution(0.15);
+      .setFriction(0.03)
+      .setRestitution(0.12);
     world.createCollider(glassDesc, fixedBody);
 
-    // 6. バックボード上の金属ピン（9本、Z軸方向へ水平配置）
+    // 6. バックボード上の金属ピン（7本千鳥配置・低摩擦＋反発で詰まり防止）
     const pinLength = Math.abs(CONFIG.CABINET.FRONT_GLASS_Z - CONFIG.CABINET.BACK_WALL_Z) + 0.02;
     const pinCenterZ = (CONFIG.CABINET.BACK_WALL_Z + CONFIG.CABINET.FRONT_GLASS_Z) / 2;
     // Y軸基準の円柱をX軸回りに+90度回転させてZ軸向きにするクォータニオン
@@ -135,8 +135,8 @@ export class CabinetColliders {
       const pinDesc = RAPIER.ColliderDesc.cylinder(pinLength / 2, CONFIG.CABINET.PIN_RADIUS)
         .setTranslation(pin.x, pin.y, pinCenterZ)
         .setRotation(pinRot)
-        .setFriction(0.15)
-        .setRestitution(0.42);
+        .setFriction(0.03)
+        .setRestitution(0.30);
       world.createCollider(pinDesc, fixedBody);
     }
 

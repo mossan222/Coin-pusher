@@ -6,7 +6,40 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>3D Coin Pusher</title>
+    <title>3D コインプッシャー</title>
+    <meta
+      name="description"
+      content="3D物理演算とブラックアウト＆ジャックポット演出を楽しめるアーケード風メダル落としゲーム"
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="コインプッシャー" />
+
+    <!-- OGP / SNS シェア設定 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="3D コインプッシャー" />
+    <meta
+      property="og:description"
+      content="3D物理演算とブラックアウト＆ジャックポット演出を楽しめるアーケード風メダル落としゲーム"
+    />
+    <meta property="og:image" content="/icons/icon-512.png" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="3D コインプッシャー" />
+    <meta
+      name="twitter:description"
+      content="3D物理演算とブラックアウト＆ジャックポット演出を楽しめるアーケード風メダル落としゲーム"
+    />
+    <meta name="twitter:image" content="/icons/icon-512.png" />
+
+    <!-- PWA Manifest & アイコン -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+
     <style>
       *,
       *::before,
@@ -22,9 +55,11 @@
         height: 100%;
         overflow: hidden;
         overscroll-behavior: none;
-        background-color: #090c14;
+        background-color: #0b1020;
         color: #f0f4ff;
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-family:
+          'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'Segoe UI',
+          system-ui, -apple-system, sans-serif;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
@@ -42,12 +77,87 @@
         height: 100%;
         touch-action: none;
       }
-      .cp-hint-desktop {
-        display: inline-block;
+      .cp-nowrap {
+        white-space: nowrap;
+      }
+      .cp-card-credits {
+        padding: 6px 12px;
+      }
+      .cp-credits-num {
+        font-size: 22px;
+      }
+      .cp-fever-badge {
+        padding: 4px 10px;
+        font-size: 11px;
+      }
+      .cp-card-jp {
+        padding: 6px 11px;
+        gap: 8px;
+      }
+      .cp-jp-num {
+        font-size: 18px;
+      }
+      .cp-status-pill {
+        gap: 7px;
+        padding: 5px 9px;
+        font-size: 11px;
+      }
+      .cp-auto-btn {
+        font-size: 11px;
+        padding: 7px 12px;
+      }
+      .cp-version-badge {
+        font-size: 12px;
+        padding: 5px 11px;
+      }
+      .cp-debug-btn {
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        border-radius: 999px;
+        color: #bae6fd;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 4px 9px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .cp-debug-btn:active {
+        transform: scale(0.95);
       }
       @media (max-width: 720px) {
-        .cp-hint-desktop {
-          display: none;
+        .cp-card-credits {
+          padding: 5px 9px;
+        }
+        .cp-credits-num {
+          font-size: 18px;
+        }
+        .cp-fever-badge {
+          padding: 4px 8px;
+          font-size: 10px;
+        }
+        .cp-card-jp {
+          padding: 5px 8px;
+          gap: 6px;
+        }
+        .cp-jp-num {
+          font-size: 15px;
+        }
+        .cp-status-pill {
+          gap: 5px;
+          padding: 4px 7px;
+          font-size: 10px;
+        }
+        .cp-auto-btn {
+          font-size: 10px;
+          padding: 6px 9px;
+        }
+        .cp-version-badge {
+          font-size: 11px;
+          padding: 4px 9px;
+        }
+        .cp-debug-btn {
+          font-size: 9px;
+          padding: 4px 7px;
         }
       }
     </style>

@@ -8,6 +8,7 @@ export interface TouchControlsOptions {
   onFire: (x: number) => void;
   onUserInteract?: () => void;
   onDebugKey?: (key: DebugKey) => void;
+  onToggleDebug?: () => void;
 }
 
 /**
@@ -19,6 +20,7 @@ export class TouchControls {
   private readonly onFire: (x: number) => void;
   private readonly onUserInteract?: () => void;
   private readonly onDebugKey?: (key: DebugKey) => void;
+  private readonly onToggleDebug?: () => void;
 
   private aimX = 0;
   private isPointerDown = false;
@@ -31,6 +33,7 @@ export class TouchControls {
   private autoDrop = false;
   private swingPhase = 0;
   private inputBlocked = false;
+  private debugEnabled = false;
 
   constructor(options: TouchControlsOptions) {
     this.target = options.target;
@@ -38,6 +41,7 @@ export class TouchControls {
     this.onFire = options.onFire;
     this.onUserInteract = options.onUserInteract;
     this.onDebugKey = options.onDebugKey;
+    this.onToggleDebug = options.onToggleDebug;
 
     this.target.addEventListener('pointerdown', this.handlePointerDown);
     this.target.addEventListener('pointermove', this.handlePointerMove);
@@ -77,6 +81,13 @@ export class TouchControls {
       this.isPointerDown = false;
       this.isSpaceDown = false;
     }
+  }
+
+  /**
+   * デバッグキー（1〜6）の有効／無効を切り替える
+   */
+  public setDebugEnabled(enabled: boolean): void {
+    this.debugEnabled = enabled;
   }
 
   /**
@@ -174,6 +185,15 @@ export class TouchControls {
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     this.onUserInteract?.();
     if (this.inputBlocked) return;
+
+    // 隠しコマンド: Shift + D でデバッグモードをトグル（通常の KeyD 移動より先に判定）
+    if (e.shiftKey && !e.repeat && (e.code === 'KeyD' || e.key.toLowerCase() === 'd')) {
+      e.preventDefault();
+      this.moveRight = false;
+      this.onToggleDebug?.();
+      return;
+    }
+
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       this.moveLeft = true;
     } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
@@ -188,6 +208,7 @@ export class TouchControls {
         }
       }
     } else if (
+      this.debugEnabled &&
       !e.repeat &&
       (e.key === '1' ||
         e.key === '2' ||

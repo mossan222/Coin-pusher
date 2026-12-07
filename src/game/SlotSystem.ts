@@ -262,6 +262,7 @@ export class SlotSystem {
     this.stateTimer = 0;
 
     if (outcome.isWin && outcome.winKind) {
+      const wasFever = this.gameState.feverMode;
       this.gameState.setFeverMode(outcome.nextFever);
       this.gameState.setPhase('WIN_PAYOUT');
       this.eventBus.emit('slot:win', {
@@ -269,6 +270,7 @@ export class SlotSystem {
         symbols: outcome.symbols,
         payout: outcome.payout,
         feverChangedTo: outcome.nextFever,
+        wasFever,
       });
     } else {
       this.eventBus.emit('slot:lose', undefined);
