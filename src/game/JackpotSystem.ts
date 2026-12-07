@@ -298,6 +298,7 @@ export class JackpotSystem {
         ) {
           this.roulettePhase = 'JP_BLACKOUT';
           this.phaseTimer = 0;
+          this.gameState.setPhase('BLACKOUT');
           this.onBlackoutTrigger?.();
         } else {
           this.finalizeRouletteReward(this.selectedPocket);
@@ -307,7 +308,7 @@ export class JackpotSystem {
     }
 
     if (this.roulettePhase === 'JP_BLACKOUT') {
-      if (this.phaseTimer >= 0.85 && this.selectedPocket) {
+      if (this.phaseTimer >= CONFIG.GAME.BLACKOUT_DURATION_SEC && this.selectedPocket) {
         this.finalizeRouletteReward(this.selectedPocket);
       }
     }

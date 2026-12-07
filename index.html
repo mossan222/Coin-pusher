@@ -124,6 +124,28 @@
       .cp-debug-btn:active {
         transform: scale(0.95);
       }
+      @keyframes cp-start-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          box-shadow:
+            0 0 22px rgba(251, 191, 36, 0.55),
+            0 0 42px rgba(56, 189, 248, 0.35);
+        }
+        50% {
+          transform: scale(1.03);
+          box-shadow:
+            0 0 32px rgba(251, 191, 36, 0.8),
+            0 0 56px rgba(56, 189, 248, 0.52);
+        }
+      }
+      .cp-title-start-btn {
+        animation: cp-start-pulse 2.2s ease-in-out infinite;
+        transition: transform 0.12s ease;
+      }
+      .cp-title-start-btn:active {
+        transform: scale(0.96);
+      }
       @media (max-width: 720px) {
         .cp-card-credits {
           padding: 5px 9px;

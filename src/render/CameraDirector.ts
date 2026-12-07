@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/Config.ts';
 
-export type CameraMode = 'PLAY' | 'ROULETTE' | 'AVALANCHE';
+export type CameraMode = 'TITLE' | 'PLAY' | 'BLACKOUT' | 'ROULETTE' | 'AVALANCHE';
 
 /**
- * レスポンシブ画角計算、演出カメラワーク（ルーレット注視・雪崩ローアングル）、画面シェイクを司るクラス
+ * レスポンシブ画角計算、演出カメラワーク（タイトルデモ・ブラックアウト溜め・ルーレット・雪崩）、
+ * 画面シェイクを司るクラス
  */
 export class CameraDirector {
   public readonly camera: THREE.PerspectiveCamera;
 
   private mode: CameraMode = 'PLAY';
+  private blackoutBaseMode: 'PLAY' | 'ROULETTE' = 'PLAY';
   private aspect = 16 / 9;
+  private titleElapsedSec = 0;
+  private blackoutElapsedSec = 0;
 
   private readonly playPos = new THREE.Vector3(0, 4.15, 5.45);
   private readonly playTarget = new THREE.Vector3(0, 1.15, -0.35);
@@ -48,6 +52,12 @@ export class CameraDirector {
    * カメラ演出モードを切り替える
    */
   public setMode(nextMode: CameraMode): void {
+    if (nextMode === 'BLACKOUT') {
+      this.blackoutBaseMode = this.mode === 'ROULETTE' ? 'ROULETTE' : 'PLAY';
+      this.blackoutElapsedSec = 0;
+    } else if (nextMode === 'TITLE') {
+      this.titleElapsedSec = 0;
+    }
     this.mode = nextMode;
   }
 
@@ -72,8 +82,8 @@ export class CameraDirector {
       const halfTan = Math.tan(THREE.MathUtils.degToRad(fovDeg / 2));
       const requiredWidth = 4.75;
       const dist = Math.min(11.8, Math.max(7.6, requiredWidth / (2 * this.aspect * halfTan)));
-      const dir = new THREE.Vector3(0, 3.25, 5.20).normalize();
-      this.playTarget.set(0, 1.20, -0.35);
+      const dir = new THREE.Vector3(0, 3.25, 5.2).normalize();
+      this.playTarget.set(0, 1.2, -0.35);
       this.playPos.copy(this.playTarget).addScaledVector(dir, dist);
       this.desiredFov = fovDeg;
     } else {
@@ -82,7 +92,7 @@ export class CameraDirector {
       this.desiredFov = 45;
     }
 
-    if (this.mode === 'PLAY') {
+    if (this.mode === 'PLAY' || this.mode === 'TITLE') {
       this.camera.fov = this.desiredFov;
     }
     this.camera.updateProjectionMatrix();
@@ -93,8 +103,40 @@ export class CameraDirector {
    */
   public update(dtSeconds: number): void {
     let targetFov = this.desiredFov;
+    let lerpSpeed = 5.0;
 
-    if (this.mode === 'ROULETTE') {
+    if (this.mode === 'TITLE') {
+      // タイトル待機中: 筐体を中心に緩やかなデモオービットカメラワーク
+      this.titleElapsedSec += dtSeconds;
+      const swingX = Math.sin(this.titleElapsedSec * 0.38) * (this.aspect < 1.0 ? 0.55 : 0.95);
+      const bobY = Math.sin(this.titleElapsedSec * 0.26) * 0.22;
+      const zoomZ = Math.cos(this.titleElapsedSec * 0.38) * 0.35;
+      this.desiredPos.set(
+        this.playPos.x + swingX,
+        this.playPos.y + 0.25 + bobY,
+        this.playPos.z + 0.55 + zoomZ
+      );
+      this.desiredTarget.set(0, this.playTarget.y + 0.15, this.playTarget.z - 0.15);
+      lerpSpeed = 3.2;
+    } else if (this.mode === 'BLACKOUT') {
+      // ブラックアウト暗転中: 3.2秒かけてじわじわズームインし期待感を高める
+      this.blackoutElapsedSec += dtSeconds;
+      const progress = Math.min(1, this.blackoutElapsedSec / CONFIG.GAME.BLACKOUT_DURATION_SEC);
+
+      if (this.blackoutBaseMode === 'ROULETTE') {
+        this.desiredPos.copy(this.roulettePos);
+        this.desiredTarget.copy(this.rouletteTarget);
+        this.desiredPos.z = (this.aspect < 1.0 ? 2.65 : this.roulettePos.z) - progress * 0.35;
+        targetFov = (this.aspect < 1.0 ? 54 : 46) - progress * 4.0;
+      } else {
+        this.desiredPos.copy(this.playPos);
+        this.desiredTarget.copy(this.playTarget);
+        this.desiredPos.y -= progress * 0.25;
+        this.desiredPos.z -= progress * 0.6;
+        targetFov = this.desiredFov - progress * 4.5;
+      }
+      lerpSpeed = 2.5;
+    } else if (this.mode === 'ROULETTE') {
       this.desiredPos.copy(this.roulettePos);
       this.desiredTarget.copy(this.rouletteTarget);
       if (this.aspect < 1.0) {
@@ -107,14 +149,14 @@ export class CameraDirector {
       this.desiredPos.copy(this.avalanchePos);
       this.desiredTarget.copy(this.avalancheTarget);
       if (this.aspect < 1.0) {
-        this.desiredPos.set(0.45, 3.05, 6.20);
+        this.desiredPos.set(0.45, 3.05, 6.2);
       }
     } else {
       this.desiredPos.copy(this.playPos);
       this.desiredTarget.copy(this.playTarget);
     }
 
-    const lerpAlpha = 1 - Math.exp(-5.0 * dtSeconds);
+    const lerpAlpha = 1 - Math.exp(-lerpSpeed * dtSeconds);
     this.currentPos.lerp(this.desiredPos, lerpAlpha);
     this.currentTarget.lerp(this.desiredTarget, lerpAlpha);
 

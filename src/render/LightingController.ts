@@ -29,6 +29,7 @@ export class LightingController {
   private preset: LightingPreset = 'NORMAL';
   private feverActive = false;
   private elapsedSec = 0;
+  private blackoutElapsedSec = 0;
   private jackpotTimerSec = 0;
   private chuckerFlashTimer = 0;
 
@@ -53,7 +54,9 @@ export class LightingController {
    */
   public setPreset(next: LightingPreset, durationSec = 0): void {
     this.preset = next;
-    if (next === 'JACKPOT') {
+    if (next === 'BLACKOUT') {
+      this.blackoutElapsedSec = 0;
+    } else if (next === 'JACKPOT') {
       this.jackpotTimerSec = durationSec > 0 ? durationSec : 2.8;
     }
   }
@@ -93,17 +96,53 @@ export class LightingController {
 
     switch (this.preset) {
       case 'BLACKOUT': {
-        this.lights.scene.environmentIntensity = 0.02;
-        this.lights.hemi.intensity = 0;
-        this.lights.mainDir.intensity = 0;
-        this.lights.rimDir.intensity = 0;
-        this.lights.slotSpot.intensity = 0;
-        this.lights.bloomPass.strength = 0.15;
-        for (const mat of this.lights.ledMaterials) {
-          mat.emissiveIntensity = 0;
+        this.blackoutElapsedSec += dtSeconds;
+        const bt = this.blackoutElapsedSec;
+
+        // 0.0〜0.2s: 一気に全消灯 / 0.2〜2.5s: 極暗シルエット＆緊張パルス / 2.5〜3.2s: 解放直前の気配
+        let envInt = 0.014;
+        let rimInt = 0;
+        let ledInt = 0;
+        let ledHex = 0x38bdf8;
+        let bloom = 0.14;
+
+        if (bt < 0.22) {
+          envInt = 0.008;
+        } else if (bt < 2.5) {
+          // 1.15s と 2.05s 付近で一瞬だけ微かなスパーク予兆
+          const pulse1 = Math.exp(-Math.pow((bt - 1.15) / 0.075, 2));
+          const pulse2 = Math.exp(-Math.pow((bt - 2.05) / 0.085, 2));
+          const pulse = Math.max(pulse1 * 0.7, pulse2);
+          envInt = 0.014 + pulse * 0.025;
+          rimInt = pulse * 0.22;
+          ledInt = pulse * 0.42;
+          ledHex = pulse2 > pulse1 ? 0xfbbf24 : 0x38bdf8;
+          bloom = 0.14 + pulse * 0.1;
+        } else {
+          const rise = Math.min(1, (bt - 2.5) / 0.7);
+          const eased = rise * rise;
+          envInt = 0.014 + eased * 0.07;
+          rimInt = eased * 0.42;
+          ledInt = eased * 0.85;
+          ledHex = 0xfef08a;
+          bloom = 0.16 + eased * 0.2;
         }
-        this.lights.rouletteLedRing.emissiveIntensity = 0;
-        this.lights.chuckerLed.emissiveIntensity = 0;
+
+        this.lights.scene.environmentIntensity = envInt;
+        this.lights.hemi.intensity = bt > 2.5 ? (bt - 2.5) * 0.12 : 0;
+        this.lights.mainDir.intensity = 0;
+        this.lights.rimDir.color.setHex(ledHex);
+        this.lights.rimDir.intensity = rimInt;
+        this.lights.slotSpot.intensity = 0;
+        this.lights.bloomPass.strength = bloom;
+        for (const mat of this.lights.ledMaterials) {
+          mat.emissive.setHex(ledHex);
+          mat.color.setHex(ledHex);
+          mat.emissiveIntensity = ledInt;
+        }
+        this.lights.rouletteLedRing.emissive.setHex(ledHex);
+        this.lights.rouletteLedRing.emissiveIntensity = ledInt * 0.65;
+        this.lights.chuckerLed.emissiveIntensity = ledInt * 0.5;
         break;
       }
 

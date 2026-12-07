@@ -201,7 +201,7 @@ export class SlotSystem {
           this.state = 'BLACKOUT';
           this.stateTimer = 0;
           this.gameState.setPhase('BLACKOUT');
-          this.eventBus.emit('slot:blackout', { durationSec: 0.95 });
+          this.eventBus.emit('slot:blackout', { durationSec: CONFIG.GAME.BLACKOUT_DURATION_SEC });
         }
         return;
       }
@@ -216,7 +216,7 @@ export class SlotSystem {
     }
 
     if (this.state === 'BLACKOUT') {
-      if (this.stateTimer >= 0.95) {
+      if (this.stateTimer >= CONFIG.GAME.BLACKOUT_DURATION_SEC) {
         this.centerStopped = true;
         this.stopReel(1, outcome.symbols[1]);
         this.finishResult(outcome);

@@ -12,6 +12,7 @@ import { AssetRegistry } from './render/AssetRegistry.ts';
 import { SceneManager } from './render/SceneManager.ts';
 import { SaveManager, type PersistedSettings } from './storage/SaveManager.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
+import { TitleOverlay } from './ui/TitleOverlay.ts';
 import { TouchControls, type DebugKey } from './ui/TouchControls.ts';
 
 /**
@@ -44,6 +45,7 @@ async function bootstrap(): Promise<void> {
   const eventBus = new EventBus();
   const gameState = new GameState(eventBus);
   const saveManager = new SaveManager();
+  const hasExistingSave = saveManager.hasSavedData();
   const loadedSave = saveManager.load();
   saveManager.applyToGameState(loadedSave, gameState);
 
@@ -114,6 +116,7 @@ async function bootstrap(): Promise<void> {
   let avalancheCamTimerSec = 0;
 
   let controls: TouchControls;
+  let titleOverlay: TitleOverlay;
   let debugMode = false;
   let jpBgmActive = false;
 
@@ -235,10 +238,11 @@ async function bootstrap(): Promise<void> {
       hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
       hud.setQualityUiState(settings.quality);
       hud.syncModalData(gameState);
+      titleOverlay.setContinueInfo(false, gameState.credits);
       hud.showBanner('データを初期化しました', 'reach', 1.2);
     },
     onModalToggle: (isOpen) => {
-      controls.setInputBlocked(isOpen);
+      controls.setInputBlocked(isOpen || titleOverlay.isVisible());
       if (isOpen) {
         hud.syncModalData(gameState);
         hud.setAudioCredit(soundEngine.getLoadedAudioCount(), CONFIG.AUDIO.CREDIT_TEXT);
@@ -322,8 +326,9 @@ async function bootstrap(): Promise<void> {
     onRouletteTick: () => soundEngine.playRouletteTick(),
     onBlackout: () => {
       sceneManager.lighting.setPreset('BLACKOUT');
-      hud.showBanner('ブラックアウト発生！', 'seven', 0.9);
-      soundEngine.setBgmDucked(true);
+      sceneManager.cameraDirector.setMode('BLACKOUT');
+      hud.showBanner('ブラックアウト発生！', 'seven', 2.8);
+      soundEngine.setBgmDuckLevel(0, true);
       soundEngine.playBlackout();
     },
     onPayout: (amount, isAvalanche) => {
@@ -387,13 +392,14 @@ async function bootstrap(): Promise<void> {
   eventBus.on('slot:blackout', () => {
     if (jackpotSystem.isRouletteActive()) return;
     sceneManager.lighting.setPreset('BLACKOUT');
-    hud.showBanner('ブラックアウト発生！', 'seven', 0.95);
-    soundEngine.setBgmDucked(true);
+    sceneManager.cameraDirector.setMode('BLACKOUT');
+    hud.showBanner('ブラックアウト発生！', 'seven', 2.8);
+    soundEngine.setBgmDuckLevel(0, true);
     soundEngine.playBlackout();
   });
 
   eventBus.on('slot:win', ({ kind, payout, feverChangedTo, wasFever }) => {
-    soundEngine.setBgmDucked(false);
+    soundEngine.setBgmDuckLevel(1.0);
     sceneManager.lighting.setFeverActive(feverChangedTo);
     sceneManager.lighting.setPreset('JACKPOT', 2.8);
     sceneManager.victoryParticles.burst(kind === 'seven' ? 95 : 55, kind === 'seven');
@@ -408,14 +414,17 @@ async function bootstrap(): Promise<void> {
     if (kind === 'seven') {
       hud.showBanner(`777 ジャックポットチャンス！ +${payout}枚`, 'seven', 2.6);
       jackpotSystem.startRoulette(false);
-    } else if (kind === 'odd') {
-      const feverLabel = wasFever ? '確変継続！' : '確変突入！';
-      hud.showBanner(`${feverLabel} +${payout}枚`, 'fever', 2.4);
-    } else if (kind === 'ball') {
-      hud.showBanner(`ボールボーナス！ +${payout}枚`, 'win', 2.1);
-      jackpotSystem.spawnFromTop();
     } else {
-      hud.showBanner(`大当たり！ +${payout}枚`, 'win', 2.0);
+      sceneManager.cameraDirector.setMode('PLAY');
+      if (kind === 'odd') {
+        const feverLabel = wasFever ? '確変継続！' : '確変突入！';
+        hud.showBanner(`${feverLabel} +${payout}枚`, 'fever', 2.4);
+      } else if (kind === 'ball') {
+        hud.showBanner(`ボールボーナス！ +${payout}枚`, 'win', 2.1);
+        jackpotSystem.spawnFromTop();
+      } else {
+        hud.showBanner(`大当たり！ +${payout}枚`, 'win', 2.0);
+      }
     }
 
     syncBgmScene();
@@ -423,9 +432,10 @@ async function bootstrap(): Promise<void> {
   });
 
   eventBus.on('slot:lose', () => {
-    soundEngine.setBgmDucked(false);
+    soundEngine.setBgmDuckLevel(1.0);
     if (!jackpotSystem.isRouletteActive()) {
       sceneManager.lighting.restoreBasePreset();
+      sceneManager.cameraDirector.setMode(titleOverlay.isVisible() ? 'TITLE' : 'PLAY');
       syncBgmScene();
     }
   });
@@ -473,8 +483,30 @@ async function bootstrap(): Promise<void> {
     hud.updateCombo(count, milestoneLabel);
   });
 
+  titleOverlay = new TitleOverlay(container, {
+    onStart: () => {
+      soundEngine.unlock();
+      soundEngine.playChucker();
+      titleOverlay.hide();
+      hud.setGameplayHudVisible(true);
+      sceneManager.cameraDirector.setMode('PLAY');
+      gameState.setPhase('PLAYING');
+      controls.setInputBlocked(false);
+      syncBgmScene();
+    },
+    onOpenSettings: () => {
+      hud.openSettingsModal();
+    },
+    isSettingsOpen: () => hud.isModalOpen(),
+  });
+  titleOverlay.setContinueInfo(hasExistingSave, gameState.credits);
+
+  // 起動時はタイトル画面（背景3D筐体稼働＆デモカメラ）から開始
   gameState.activeMedals = medalPool.getActiveCount();
-  gameState.setPhase('PLAYING');
+  gameState.setPhase('TITLE');
+  sceneManager.cameraDirector.setMode('TITLE');
+  hud.setGameplayHudVisible(false);
+  controls.setInputBlocked(true);
   hud.update(gameState, 60, 0, false);
 
   console.info(
@@ -650,6 +682,7 @@ async function bootstrap(): Promise<void> {
     handleEmergencySave();
     cancelAnimationFrame(rafId);
     controls.dispose();
+    titleOverlay.dispose();
     hud.dispose();
     soundEngine.dispose();
     sceneManager.dispose();

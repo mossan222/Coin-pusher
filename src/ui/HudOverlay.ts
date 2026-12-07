@@ -31,6 +31,7 @@ export interface HudHandlers {
  */
 export class HudOverlay {
   private readonly root: HTMLDivElement;
+  private readonly gameplayLayerEl: HTMLElement;
   private readonly creditsEl: HTMLElement;
   private readonly jpValueEl: HTMLElement;
   private readonly ballStepDotsEl: HTMLElement;
@@ -50,8 +51,10 @@ export class HudOverlay {
   private readonly modalEl: HTMLElement;
   private readonly bgmMuteBtnEl: HTMLButtonElement;
   private readonly bgmVolumeInputEl: HTMLInputElement;
+  private readonly bgmPercentEl: HTMLElement;
   private readonly seMuteBtnEl: HTMLButtonElement;
   private readonly seVolumeInputEl: HTMLInputElement;
+  private readonly sePercentEl: HTMLElement;
   private readonly debugPanelEl: HTMLElement;
   private readonly versionBadgeEl: HTMLElement;
   private readonly debugButtons: NodeListOf<HTMLButtonElement>;
@@ -64,9 +67,12 @@ export class HudOverlay {
   private bannerTimerSec = 0;
   private flashTimerSec = 0;
   private resetConfirmArmed = false;
+  private modalOpen = false;
+  private readonly onModalToggleHandler: (isOpen: boolean) => void;
   private readonly versionTapTimesMs: number[] = [];
 
   constructor(container: HTMLElement, handlers: HudHandlers) {
+    this.onModalToggleHandler = handlers.onModalToggle;
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position: absolute',
@@ -76,7 +82,6 @@ export class HudOverlay {
       'flex-direction: column',
       'justify-content: space-between',
       'padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left))',
-      'z-index: 10',
       'overflow: hidden',
     ].join(';');
 
@@ -95,6 +100,7 @@ export class HudOverlay {
       .join('');
 
     this.root.innerHTML = `
+      <div data-hud="gameplay-layer" style="position:relative; z-index:10; flex:1; display:flex; flex-direction:column; justify-content:space-between; transition:opacity 0.45s ease; pointer-events:none;">
       <div data-hud="flash" style="position:absolute; inset:0; background:radial-gradient(circle, rgba(255,255,255,0.92), rgba(0,229,255,0.22) 60%, transparent 80%); opacity:0; pointer-events:none; transition:opacity 0.15s;"></div>
 
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; position:relative; z-index:2;">
@@ -174,6 +180,7 @@ export class HudOverlay {
           </button>
         </div>
       </div>
+      </div>
 
       <div data-hud="modal" style="display:none; pointer-events:auto; position:absolute; inset:0; background:rgba(5,8,16,0.78); backdrop-filter:blur(6px); z-index:30; align-items:center; justify-content:center; padding:16px;">
         <div style="width:min(420px, 100%); max-height:86vh; overflow-y:auto; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:14px; padding:16px; color:#f1f5f9; display:flex; flex-direction:column; gap:14px;">
@@ -184,13 +191,15 @@ export class HudOverlay {
 
           <div style="display:flex; flex-direction:column; gap:8px; background:rgba(30,41,59,0.6); border-radius:10px; padding:10px;">
             <div style="font-size:12px; font-weight:700; color:#94a3b8;">サウンド</div>
-            <div style="display:flex; align-items:center; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px;">
               <button data-hud="bgm-mute" type="button" class="cp-nowrap" style="min-width:104px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); border-radius:8px; color:#f8fafc; font-size:12px; padding:5px 10px; cursor:pointer;">🎵 BGM：ON</button>
-              <input data-hud="bgm-slider" type="range" min="0" max="1" step="0.05" value="${CONFIG.AUDIO.DEFAULT_BGM_VOLUME}" aria-label="BGM 音量調整" style="flex:1; accent-color:#38bdf8; cursor:pointer;" />
+              <input data-hud="bgm-slider" type="range" min="0" max="1" step="0.01" value="${CONFIG.AUDIO.DEFAULT_BGM_VOLUME}" aria-label="BGM 音量調整" style="flex:1; accent-color:#38bdf8; cursor:pointer;" />
+              <span data-hud="bgm-percent" class="cp-nowrap" style="min-width:36px; text-align:right; font-size:11px; color:#7dd3fc;">${Math.round(CONFIG.AUDIO.DEFAULT_BGM_VOLUME * 100)}%</span>
             </div>
-            <div style="display:flex; align-items:center; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px;">
               <button data-hud="se-mute" type="button" class="cp-nowrap" style="min-width:104px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); border-radius:8px; color:#f8fafc; font-size:12px; padding:5px 10px; cursor:pointer;">🔊 SE：ON</button>
-              <input data-hud="se-slider" type="range" min="0" max="1" step="0.05" value="0.75" aria-label="SE 音量調整" style="flex:1; accent-color:#fbbf24; cursor:pointer;" />
+              <input data-hud="se-slider" type="range" min="0" max="1" step="0.01" value="${CONFIG.AUDIO.DEFAULT_SE_VOLUME}" aria-label="SE 音量調整" style="flex:1; accent-color:#fbbf24; cursor:pointer;" />
+              <span data-hud="se-percent" class="cp-nowrap" style="min-width:36px; text-align:right; font-size:11px; color:#fde68a;">${Math.round(CONFIG.AUDIO.DEFAULT_SE_VOLUME * 100)}%</span>
             </div>
           </div>
 
@@ -224,6 +233,7 @@ export class HudOverlay {
 
     container.appendChild(this.root);
 
+    this.gameplayLayerEl = this.root.querySelector('[data-hud="gameplay-layer"]') as HTMLElement;
     this.creditsEl = this.root.querySelector('[data-hud="credits"]') as HTMLElement;
     this.jpValueEl = this.root.querySelector('[data-hud="jp-value"]') as HTMLElement;
     this.ballStepDotsEl = this.root.querySelector('[data-hud="step-dots"]') as HTMLElement;
@@ -243,8 +253,10 @@ export class HudOverlay {
     this.modalEl = this.root.querySelector('[data-hud="modal"]') as HTMLElement;
     this.bgmMuteBtnEl = this.root.querySelector('[data-hud="bgm-mute"]') as HTMLButtonElement;
     this.bgmVolumeInputEl = this.root.querySelector('[data-hud="bgm-slider"]') as HTMLInputElement;
+    this.bgmPercentEl = this.root.querySelector('[data-hud="bgm-percent"]') as HTMLElement;
     this.seMuteBtnEl = this.root.querySelector('[data-hud="se-mute"]') as HTMLButtonElement;
     this.seVolumeInputEl = this.root.querySelector('[data-hud="se-slider"]') as HTMLInputElement;
+    this.sePercentEl = this.root.querySelector('[data-hud="se-percent"]') as HTMLElement;
     this.debugPanelEl = this.root.querySelector('[data-hud="debug-panel"]') as HTMLElement;
     this.versionBadgeEl = this.root.querySelector('[data-hud="version-badge"]') as HTMLElement;
     this.debugButtons = this.root.querySelectorAll('[data-debug-key]') as NodeListOf<HTMLButtonElement>;
@@ -358,9 +370,32 @@ export class HudOverlay {
   }
 
   /**
+   * プレイ画面 HUD の表示状態を切り替える（タイトル画面待機中は非表示）
+   */
+  public setGameplayHudVisible(visible: boolean): void {
+    this.gameplayLayerEl.style.opacity = visible ? '1' : '0';
+    this.gameplayLayerEl.style.visibility = visible ? 'visible' : 'hidden';
+  }
+
+  /**
+   * 外部（タイトル画面など）から設定モーダルを開く
+   */
+  public openSettingsModal(): void {
+    this.setModalOpen(true, this.onModalToggleHandler);
+  }
+
+  /**
+   * 設定モーダルが現在開いているか返す
+   */
+  public isModalOpen(): boolean {
+    return this.modalOpen;
+  }
+
+  /**
    * 設定モーダルの開閉を切り替える
    */
   private setModalOpen(open: boolean, onToggle: (isOpen: boolean) => void): void {
+    this.modalOpen = open;
     this.modalEl.style.display = open ? 'flex' : 'none';
     if (!open) {
       this.resetConfirmArmed = false;
@@ -390,10 +425,12 @@ export class HudOverlay {
     this.bgmMuteBtnEl.textContent = audio.bgmEnabled ? '🎵 BGM：ON' : '🔇 BGM：OFF';
     this.bgmMuteBtnEl.style.color = audio.bgmEnabled ? '#38bdf8' : '#f87171';
     this.bgmVolumeInputEl.value = String(audio.bgmVolume);
+    this.bgmPercentEl.textContent = `${Math.round(audio.bgmVolume * 100)}%`;
 
     this.seMuteBtnEl.textContent = audio.seEnabled ? '🔊 SE：ON' : '🔇 SE：OFF';
     this.seMuteBtnEl.style.color = audio.seEnabled ? '#fbbf24' : '#f87171';
     this.seVolumeInputEl.value = String(audio.seVolume);
+    this.sePercentEl.textContent = `${Math.round(audio.seVolume * 100)}%`;
   }
 
   /**

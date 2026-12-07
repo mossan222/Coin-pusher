@@ -54,6 +54,7 @@ export class SoundEngine {
   private loopTimerId: number | null = null;
   private pausedLoopRemainingSec: number | null = null;
   private synthPauseTimerId: number | null = null;
+  private activeBlackoutStop: (() => void) | null = null;
   private activeFanfare: FanfarePlaybackHandle | null = null;
   private onAssetsUpdatedHandler: (() => void) | null = null;
 
@@ -264,14 +265,18 @@ export class SoundEngine {
   }
 
   /**
-   * BGM のダッキング倍率（0.0 〜 1.0）を設定する（ブラックアウト中・ルーレット中のピン弾き音確保用）
+   * BGM のダッキング倍率（0.0 〜 1.0）を設定する（immediate=true で即ミュート）
    */
-  public setBgmDuckLevel(level: number): void {
+  public setBgmDuckLevel(level: number, immediate = false): void {
     const clamped = Math.max(0, Math.min(1, level));
     if (this.ctx && this.bgmDuckGain) {
       const t = this.ctx.currentTime;
       this.bgmDuckGain.gain.cancelScheduledValues(t);
-      this.bgmDuckGain.gain.setTargetAtTime(clamped, t, 0.05);
+      if (immediate) {
+        this.bgmDuckGain.gain.setValueAtTime(clamped, t);
+      } else {
+        this.bgmDuckGain.gain.setTargetAtTime(clamped, t, 0.05);
+      }
     }
   }
 
@@ -279,7 +284,7 @@ export class SoundEngine {
    * ブラックアウト演出中の BGM 一時ダッキングを設定する（外部・シンセ共通）
    */
   public setBgmDucked(ducked: boolean): void {
-    this.setBgmDuckLevel(ducked ? 0.06 : 1.0);
+    this.setBgmDuckLevel(ducked ? 0.0 : 1.0, ducked);
   }
 
   /**
@@ -551,9 +556,12 @@ export class SoundEngine {
   }
 
   /**
-   * ブラックアウト時の衝撃音（se_blackout があれば優先使用）
+   * ブラックアウト時の衝撃音＋3.2秒の暗転用緊張重低音ドローン（se_blackout があれば優先使用）
    */
   public playBlackout(): void {
+    this.activeBlackoutStop?.();
+    this.activeBlackoutStop = null;
+
     if (this.playExternalSe('se_blackout', { gain: 0.95, priority: true })) return;
     if (!this.canPlay(true)) return;
     const ctx = this.ctx!;
@@ -566,27 +574,67 @@ export class SoundEngine {
       hp.type = 'highpass';
       hp.frequency.setValueAtTime(2200, t);
       const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.28, t);
-      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      nGain.gain.setValueAtTime(0.32, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
       noise.connect(hp);
       hp.connect(nGain);
       nGain.connect(this.seGain!);
-      this.trackVoice(noise, t, 0.05);
+      this.trackVoice(noise, t, 0.055);
     }
 
+    // 1. 瞬間のサブベースドロップ
     const sub = ctx.createOscillator();
     const subGain = ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(125, t);
-    sub.frequency.exponentialRampToValueAtTime(32, t + 0.52);
+    sub.frequency.setValueAtTime(132, t);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 0.65);
 
-    subGain.gain.setValueAtTime(0.45, t);
-    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
+    subGain.gain.setValueAtTime(0.48, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
 
     sub.connect(subGain);
     subGain.connect(this.seGain!);
-    this.trackVoice(sub, t, 0.6);
+    this.trackVoice(sub, t, 0.74);
+
+    // 2. 暗転の溜め（0.35s〜3.15s）を引っ張る緊張重低音ドローン＋鼓動トレモロ
+    const droneOsc = ctx.createOscillator();
+    const droneLfo = ctx.createOscillator();
+    const droneLfoDepth = ctx.createGain();
+    const droneBus = ctx.createGain();
+
+    droneOsc.type = 'sine';
+    droneOsc.frequency.setValueAtTime(44, t + 0.35);
+    droneOsc.frequency.linearRampToValueAtTime(55, t + 3.1);
+
+    droneLfo.type = 'sine';
+    droneLfo.frequency.setValueAtTime(2.4, t + 0.35);
+    droneLfoDepth.gain.setValueAtTime(0.06, t + 0.35);
+    droneLfo.connect(droneLfoDepth);
+    droneLfoDepth.connect(droneBus.gain);
+
+    droneBus.gain.setValueAtTime(0.0001, t + 0.35);
+    droneBus.gain.linearRampToValueAtTime(0.22, t + 0.65);
+    droneBus.gain.setValueAtTime(0.24, t + 2.55);
+    droneBus.gain.exponentialRampToValueAtTime(0.0001, t + 3.15);
+
+    droneOsc.connect(droneBus);
+    droneBus.connect(this.seGain!);
+
+    droneOsc.start(t + 0.35);
+    droneLfo.start(t + 0.35);
+    droneOsc.stop(t + 3.18);
+    droneLfo.stop(t + 3.18);
+
+    this.activeBlackoutStop = () => {
+      try {
+        droneOsc.stop();
+        droneLfo.stop();
+        droneBus.disconnect();
+      } catch {
+        // ignore
+      }
+    };
   }
 
   /**
@@ -656,6 +704,8 @@ export class SoundEngine {
       window.clearTimeout(this.synthPauseTimerId);
       this.synthPauseTimerId = null;
     }
+    this.activeBlackoutStop?.();
+    this.activeBlackoutStop = null;
     this.activeFanfare?.stop(0);
     this.activeFanfare = null;
     this.externalBgmSessionId += 1;

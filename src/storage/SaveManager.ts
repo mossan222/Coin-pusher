@@ -3,7 +3,7 @@ import type { GameState, JpHistoryRecord, QualityPreset } from '../core/GameStat
 
 const SAVE_STORAGE_KEY = 'coin_pusher_save_v1';
 const SAVE_SCHEMA_VERSION = 1;
-const BGM_DEFAULT_MIGRATION_VERSION = 2;
+const AUDIO_DEFAULT_MIGRATION_VERSION = 3;
 
 export interface PersistedSettings {
   soundEnabled: boolean;
@@ -11,6 +11,7 @@ export interface PersistedSettings {
   bgmEnabled: boolean;
   bgmVolume: number;
   bgmDefaultVersion?: number;
+  audioDefaultVersion?: number;
   seEnabled: boolean;
   seVolume: number;
   quality: QualityPreset;
@@ -43,6 +44,17 @@ export class SaveManager {
   private debounceTimerId: number | null = null;
 
   /**
+   * localStorage に有効なセーブデータが存在するか返す（タイトル画面「続きから」表示用）
+   */
+  public hasSavedData(): boolean {
+    try {
+      return window.localStorage.getItem(SAVE_STORAGE_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * デフォルトの初期セーブデータを返す
    */
   public createDefaultPayload(): SavePayload {
@@ -66,7 +78,7 @@ export class SaveManager {
         volume: CONFIG.AUDIO.DEFAULT_SE_VOLUME,
         bgmEnabled: true,
         bgmVolume: CONFIG.AUDIO.DEFAULT_BGM_VOLUME,
-        bgmDefaultVersion: BGM_DEFAULT_MIGRATION_VERSION,
+        audioDefaultVersion: AUDIO_DEFAULT_MIGRATION_VERSION,
         seEnabled: true,
         seVolume: CONFIG.AUDIO.DEFAULT_SE_VOLUME,
         quality: 'auto',
@@ -116,12 +128,30 @@ export class SaveManager {
         1,
         Math.max(0, num(parsed.settings?.bgmVolume, CONFIG.AUDIO.DEFAULT_BGM_VOLUME))
       );
-      // 旧デフォルト値 (0.45) のまま保存されていた場合は新デフォルト (0.65) へ引き上げ
+      const rawSeVol = Math.min(
+        1,
+        Math.max(
+          0,
+          num(
+            parsed.settings?.seVolume,
+            num(parsed.settings?.volume, CONFIG.AUDIO.DEFAULT_SE_VOLUME)
+          )
+        )
+      );
+
+      // 旧デフォルト値が保存されていた場合は v1.1.0 の新デフォルト (BGM 0.82 / SE 0.40) へ移行
+      const needsAudioMigration =
+        parsed.settings?.audioDefaultVersion !== AUDIO_DEFAULT_MIGRATION_VERSION;
       const migratedBgmVol =
-        parsed.settings?.bgmDefaultVersion !== BGM_DEFAULT_MIGRATION_VERSION &&
-        Math.abs(rawBgmVol - 0.45) < 0.001
+        needsAudioMigration &&
+        (Math.abs(rawBgmVol - 0.45) < 0.005 || Math.abs(rawBgmVol - 0.65) < 0.005)
           ? CONFIG.AUDIO.DEFAULT_BGM_VOLUME
           : rawBgmVol;
+      const migratedSeVol =
+        needsAudioMigration &&
+        (Math.abs(rawSeVol - 0.7) < 0.005 || Math.abs(rawSeVol - 0.75) < 0.005)
+          ? CONFIG.AUDIO.DEFAULT_SE_VOLUME
+          : rawSeVol;
 
       return {
         version: SAVE_SCHEMA_VERSION,
@@ -149,30 +179,18 @@ export class SaveManager {
             typeof parsed.settings?.soundEnabled === 'boolean'
               ? parsed.settings.soundEnabled
               : true,
-          volume: Math.min(
-            1,
-            Math.max(0, num(parsed.settings?.volume, CONFIG.AUDIO.DEFAULT_SE_VOLUME))
-          ),
+          volume: migratedSeVol,
           bgmEnabled:
             typeof parsed.settings?.bgmEnabled === 'boolean'
               ? parsed.settings.bgmEnabled
               : true,
           bgmVolume: migratedBgmVol,
-          bgmDefaultVersion: BGM_DEFAULT_MIGRATION_VERSION,
+          audioDefaultVersion: AUDIO_DEFAULT_MIGRATION_VERSION,
           seEnabled:
             typeof parsed.settings?.seEnabled === 'boolean'
               ? parsed.settings.seEnabled
               : true,
-          seVolume: Math.min(
-            1,
-            Math.max(
-              0,
-              num(
-                parsed.settings?.seVolume,
-                num(parsed.settings?.volume, CONFIG.AUDIO.DEFAULT_SE_VOLUME)
-              )
-            )
-          ),
+          seVolume: migratedSeVol,
           quality,
           autoSwing: Boolean(parsed.settings?.autoSwing),
           autoDrop: Boolean(parsed.settings?.autoDrop),

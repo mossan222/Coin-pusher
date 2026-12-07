@@ -4,6 +4,7 @@ import type { EventBus } from './EventBus.ts';
 /** ゲーム全体フェーズ */
 export type GamePhase =
   | 'LOADING'
+  | 'TITLE'
   | 'PLAYING'
   | 'SLOT_SPIN'
   | 'REACH'
@@ -61,6 +62,7 @@ export class GameState {
   public setPhase(nextPhase: GamePhase): void {
     if (this.phase === nextPhase) return;
     this.phase = nextPhase;
+    document.documentElement.dataset.gamePhase = nextPhase;
     this.eventBus.emit('state:changed', { phase: nextPhase });
   }
 

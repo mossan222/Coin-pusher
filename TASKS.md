@@ -209,3 +209,17 @@
 - [x] [AI] BGM デフォルト音量を `0.65`（65%）へ引き上げ（旧デフォルト保存値の自動移行含む）および `ver 1.0.4` 更新
   - 対象ファイル: `src/core/Config.ts`, `src/storage/SaveManager.ts`, `src/audio/SoundEngine.ts`, `src/ui/HudOverlay.ts`, `package.json`, `public/sw.js`, `TASKS.md`
   - 完了条件: 新規起動・旧デフォルト環境ともに BGM 音量が `0.65` で初期化され、音割れなく `typecheck`・`build`・実機確認を通過する。
+
+---
+
+## v1.1.0 — ブラックアウト溜め延長・タイトル画面追加・デフォルト音量再調整
+
+- [x] [AI] ブラックアウト演出の 3.2 秒延長（段階的暗転＆予兆パルス・カメラじわじわズームイン・BGM 即ミュート＋低域緊張ドローン）
+  - 対象ファイル: `src/core/Config.ts`, `src/game/SlotSystem.ts`, `src/game/JackpotSystem.ts`, `src/render/LightingController.ts`, `src/render/CameraDirector.ts`, `src/audio/SoundEngine.ts`
+  - 完了条件: スロット・JP ともに約 3.2 秒の暗転溜めが入り、終了後に通常／確変照明・カメラ・BGM へ確実に復帰する。
+- [x] [AI] 起動時タイトル画面オーバーレイ（デモカメラ・続きからバッジ・タップしてスタート・設定アイコン・PC/スマホ対応）の実装
+  - 対象ファイル: `src/ui/TitleOverlay.ts`, `src/ui/HudOverlay.ts`, `src/main.ts`, `index.html`, `src/core/GameState.ts`
+  - 完了条件: 起動時に背景 3D 筐体が稼働した状態でタイトル画面が表示され、スタート操作で音声アンロック＋BGM 開始＋プレイ画面へシームレス遷移する。
+- [x] [AI] デフォルト音量を BGM `0.82`（82%）／SE `0.40`（40%）へ更新（既存セーブ移行含む）および `ver 1.1.0` 更新・実機確認
+  - 対象ファイル: `src/core/Config.ts`, `src/storage/SaveManager.ts`, `src/ui/HudOverlay.ts`, `package.json`, `public/sw.js`, `TASKS.md`
+  - 完了条件: 初回起動・旧セーブ移行・リセットのいずれでも BGM 82% / SE 40% となり、`typecheck`・`build`・PC横／スマホ縦検証を通過する。
