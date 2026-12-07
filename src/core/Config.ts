@@ -3,13 +3,39 @@
  * 座標系: 右手系 Y-up (1 unit = 1.0 m)、原点 (0, 0, 0) = 下段フィールド上面中央
  */
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.4.0';
 
 /** バックボード上のピン配置座標 */
 export interface PinSpec {
   readonly x: number;
   readonly y: number;
 }
+
+export type JpPocketKind = 'GRAND_JP' | 'MINI_JP' | 'FEVER_40' | 'WIN_60' | 'WIN_30';
+
+export interface JpPocketDef {
+  readonly kind: JpPocketKind;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly color: string;
+  readonly amount: number;
+}
+
+/** 12ポケット ルーレット配列（時計回りに配置） */
+export const JP_POCKETS: readonly JpPocketDef[] = [
+  { kind: 'GRAND_JP', label: 'GRAND JACKPOT', shortLabel: 'GRAND', color: '#f59e0b', amount: 0 },
+  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
+  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
+  { kind: 'FEVER_40', label: 'FEVER +40', shortLabel: 'FEVER', color: '#db2777', amount: 40 },
+  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
+  { kind: 'MINI_JP', label: 'MINI JACKPOT', shortLabel: 'MINI', color: '#9333ea', amount: 120 },
+  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
+  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
+  { kind: 'FEVER_40', label: 'FEVER +40', shortLabel: 'FEVER', color: '#db2777', amount: 40 },
+  { kind: 'WIN_30', label: 'WIN 30', shortLabel: '30', color: '#2563eb', amount: 30 },
+  { kind: 'WIN_60', label: 'WIN 60', shortLabel: '60', color: '#059669', amount: 60 },
+  { kind: 'MINI_JP', label: 'MINI JACKPOT', shortLabel: 'MINI', color: '#9333ea', amount: 120 },
+];
 
 export const CONFIG = {
   PHYSICS: {
@@ -32,6 +58,27 @@ export const CONFIG = {
     INITIAL_UPPER_COUNT: 55,
     INITIAL_LOWER_COUNT: 65,
   },
+  BALL: {
+    RADIUS: 0.28,
+    MASS: 0.80,
+    FRICTION: 0.25,
+    RESTITUTION: 0.20,
+    MAX_ACTIVE: 5,
+    INITIAL_COUNT: 1,
+    SPAWN_EVERY_INSERTS: 50,
+    STEP_BONUS: 15,
+    STEPS_FOR_JP: 3,
+  },
+  JP: {
+    INITIAL_PROGRESSIVE: 300,
+    MAX_PROGRESSIVE: 1500,
+    ADD_PER_INSERT: 0.5,
+    PAYOUT_INTERVAL_SEC: 0.045,
+    ROULETTE_Y: 4.70,
+    ROULETTE_Z: -1.50,
+    ROULETTE_RADIUS: 0.92,
+    ROULETTE_DURATION_SEC: 5.2,
+  },
   LOWER_TABLE: {
     WIDTH: 3.40,
     DEPTH: 2.20,
@@ -50,6 +97,17 @@ export const CONFIG = {
     BASE_FRONT_Z: -0.275,
     FRICTION: 0.40,
     RESTITUTION: 0.08,
+  },
+  CHUCKER: {
+    WIDTH: 0.54,
+    HEIGHT: 0.34,
+    DEPTH: 0.22,
+    LOCAL_Y: 0.36,
+    LOCAL_Z: 0.90 + 0.04,
+    SENSOR_HALF_WIDTH: 0.24,
+    SENSOR_HALF_HEIGHT: 0.14,
+    SENSOR_HALF_DEPTH: 0.08,
+    COOLDOWN_MS: 120,
   },
   CABINET: {
     BACK_WALL_Z: -1.50,
@@ -77,6 +135,29 @@ export const CONFIG = {
       { x: 1.20, y: 1.65 },
     ] as readonly PinSpec[],
   },
+  SLOT: {
+    MAX_STOCK: 8,
+    STOCK_FULL_BONUS: 2,
+    WIN_RATE_NORMAL: 1 / 12,
+    WIN_RATE_FEVER: 1 / 3.5,
+    FEVER_KEEP_RATE: 0.72,
+    PAYOUT_EVEN: 20,
+    PAYOUT_ODD: 28,
+    PAYOUT_SEVEN: 50,
+    PAYOUT_BALL: 12,
+    PAYOUT_INTERVAL_SEC: 0.055,
+    HOPPER_X_OFFSET: 0.85,
+    HOPPER_Y: 2.55,
+    HOPPER_Z: -1.34,
+  },
+  COMBO: {
+    WINDOW_SEC: 1.5,
+  },
+  AUDIO: {
+    MAX_VOICES: 10,
+    CLINK_COOLDOWN_MS: 35,
+    STARTUP_MUTE_SEC: 0.8,
+  },
   ZONES: {
     WIN_MIN_Z: 1.12,
     WIN_MAX_Z: 1.95,
@@ -91,5 +172,6 @@ export const CONFIG = {
   },
   GAME: {
     INITIAL_CREDITS: 100,
+    RECHARGE_AMOUNT: 30,
   },
 } as const;

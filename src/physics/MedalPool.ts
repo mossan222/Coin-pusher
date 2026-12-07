@@ -31,6 +31,7 @@ export class MedalPool {
   private readonly freeIndices: number[] = [];
   private readonly colliderToSlot = new Map<number, number>();
   private activeCount = 0;
+  private softLimit: number;
 
   // GC 抑制用の事前確保オブジェクト
   private readonly tmpMatrix = new THREE.Matrix4();
@@ -48,6 +49,7 @@ export class MedalPool {
   ) {
     this.physics = physics;
     this.capacity = capacity;
+    this.softLimit = capacity;
 
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.castShadow = true;
@@ -83,9 +85,26 @@ export class MedalPool {
   }
 
   /**
-   * 指定座標にメダルを1枚生成する（空きがなければ false を返す）
+   * 品質設定に応じた動的メダル上限を設定する
+   */
+  public setSoftLimit(limit: number): void {
+    this.softLimit = Math.max(100, Math.min(this.capacity, limit));
+  }
+
+  /**
+   * 現在の動的メダル上限を返す
+   */
+  public getSoftLimit(): number {
+    return this.softLimit;
+  }
+
+  /**
+   * 指定座標にメダルを1枚生成する（上限または空きがなければ false を返す）
    */
   public spawnMedal(params: SpawnTransform): boolean {
+    if (this.activeCount >= this.softLimit) {
+      return false;
+    }
     const idx = this.freeIndices.pop();
     if (idx === undefined) {
       return false;
@@ -114,7 +133,8 @@ export class MedalPool {
     )
       .setMass(CONFIG.MEDAL.MASS)
       .setFriction(CONFIG.MEDAL.FRICTION)
-      .setRestitution(CONFIG.MEDAL.RESTITUTION);
+      .setRestitution(CONFIG.MEDAL.RESTITUTION)
+      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
     const collider = this.physics.world.createCollider(colliderDesc, body);
     const handle = collider.handle;

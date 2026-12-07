@@ -1,18 +1,24 @@
 import { CONFIG } from '../core/Config.ts';
 
+export type DebugKey = '1' | '2' | '3' | '4' | '5' | '6';
+
 export interface TouchControlsOptions {
   target: HTMLElement;
   onAimChange: (x: number) => void;
   onFire: (x: number) => void;
+  onUserInteract?: () => void;
+  onDebugKey?: (key: DebugKey) => void;
 }
 
 /**
- * PC（マウス／キーボード）およびスマホ（タップ／ドラッグ）共通のシューター照準・投入コントローラー
+ * PC（マウス／キーボード）およびスマホ（タップ／ドラッグ）共通のシューター照準・投入・オート制御コントローラー
  */
 export class TouchControls {
   private readonly target: HTMLElement;
   private readonly onAimChange: (x: number) => void;
   private readonly onFire: (x: number) => void;
+  private readonly onUserInteract?: () => void;
+  private readonly onDebugKey?: (key: DebugKey) => void;
 
   private aimX = 0;
   private isPointerDown = false;
@@ -21,10 +27,17 @@ export class TouchControls {
   private moveRight = false;
   private lastFireTimeMs = 0;
 
+  private autoSwing = false;
+  private autoDrop = false;
+  private swingPhase = 0;
+  private inputBlocked = false;
+
   constructor(options: TouchControlsOptions) {
     this.target = options.target;
     this.onAimChange = options.onAimChange;
     this.onFire = options.onFire;
+    this.onUserInteract = options.onUserInteract;
+    this.onDebugKey = options.onDebugKey;
 
     this.target.addEventListener('pointerdown', this.handlePointerDown);
     this.target.addEventListener('pointermove', this.handlePointerMove);
@@ -42,9 +55,36 @@ export class TouchControls {
   }
 
   /**
-   * 毎フレームのキーボード移動および長押し連射を更新する
+   * オートスイング状態を設定する
+   */
+  public setAutoSwing(enabled: boolean): void {
+    this.autoSwing = enabled;
+  }
+
+  /**
+   * オート連続投下状態を設定する
+   */
+  public setAutoDrop(enabled: boolean): void {
+    this.autoDrop = enabled;
+  }
+
+  /**
+   * モーダル表示中などの入力ブロックを設定する
+   */
+  public setInputBlocked(blocked: boolean): void {
+    this.inputBlocked = blocked;
+    if (blocked) {
+      this.isPointerDown = false;
+      this.isSpaceDown = false;
+    }
+  }
+
+  /**
+   * 毎フレームのキーボード移動・オートスイング・長押し／オート連射を更新する
    */
   public update(dtSeconds: number, nowMs: number): void {
+    if (this.inputBlocked) return;
+
     const moveSpeed = 2.4;
     let dir = 0;
     if (this.moveLeft) dir -= 1;
@@ -52,9 +92,20 @@ export class TouchControls {
 
     if (dir !== 0) {
       this.setAimX(this.aimX + dir * moveSpeed * dtSeconds);
+    } else if (this.autoSwing && !this.isPointerDown) {
+      this.swingPhase += dtSeconds * 1.45;
+      this.setAimX(Math.sin(this.swingPhase) * 1.24);
     }
 
-    if ((this.isPointerDown || this.isSpaceDown) && nowMs - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS) {
+    if (
+      (this.isPointerDown || this.isSpaceDown) &&
+      nowMs - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS
+    ) {
+      this.fireNow(nowMs);
+    } else if (
+      this.autoDrop &&
+      nowMs - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 1.45
+    ) {
       this.fireNow(nowMs);
     }
   }
@@ -88,9 +139,8 @@ export class TouchControls {
     const rect = this.target.getBoundingClientRect();
     if (rect.width <= 0) return;
 
-    // 画面左右端 15%〜85% を可動範囲全体へマッピングして端まで狙いやすくする
     const norm = (clientX - rect.left) / rect.width;
-    const mapped = (norm - 0.15) / 0.70;
+    const mapped = (norm - 0.12) / 0.76;
     const clampedNorm = Math.max(0, Math.min(1, mapped));
     const worldX =
       CONFIG.CABINET.SHOOTER_MIN_X +
@@ -99,6 +149,8 @@ export class TouchControls {
   }
 
   private readonly handlePointerDown = (e: PointerEvent): void => {
+    this.onUserInteract?.();
+    if (this.inputBlocked) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     this.isPointerDown = true;
     this.updateAimFromClientX(e.clientX);
@@ -109,6 +161,7 @@ export class TouchControls {
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
+    if (this.inputBlocked) return;
     if (e.pointerType === 'mouse' || this.isPointerDown) {
       this.updateAimFromClientX(e.clientX);
     }
@@ -119,6 +172,8 @@ export class TouchControls {
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
+    this.onUserInteract?.();
+    if (this.inputBlocked) return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       this.moveLeft = true;
     } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
@@ -132,6 +187,16 @@ export class TouchControls {
           this.fireNow(now);
         }
       }
+    } else if (
+      !e.repeat &&
+      (e.key === '1' ||
+        e.key === '2' ||
+        e.key === '3' ||
+        e.key === '4' ||
+        e.key === '5' ||
+        e.key === '6')
+    ) {
+      this.onDebugKey?.(e.key);
     }
   };
 

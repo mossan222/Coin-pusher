@@ -1,18 +1,203 @@
 import * as THREE from 'three';
-import { CONFIG } from '../core/Config.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { CONFIG, JP_POCKETS } from '../core/Config.ts';
+
+/** スロット絵柄一覧（ドラム円周上の配置順） */
+export const SLOT_SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', 'BALL'] as const;
+export type SlotSymbol = (typeof SLOT_SYMBOLS)[number];
+
+/** モデルアセットID一覧 */
+export type ModelAssetId =
+  | 'medal'
+  | 'field_ball'
+  | 'pusher_table'
+  | 'cabinet_body'
+  | 'shooter'
+  | 'chucker'
+  | 'slot_unit'
+  | 'roulette_wheel'
+  | 'hopper_chute';
+
+interface ModelSpec {
+  readonly id: ModelAssetId;
+  readonly expectedSize: readonly [number, number, number];
+}
+
+const MODEL_SPECS: readonly ModelSpec[] = [
+  { id: 'medal', expectedSize: [0.34, 0.055, 0.34] },
+  { id: 'field_ball', expectedSize: [0.56, 0.56, 0.56] },
+  { id: 'pusher_table', expectedSize: [3.36, 0.22, 1.80] },
+  { id: 'cabinet_body', expectedSize: [4.50, 3.80, 3.20] },
+  { id: 'shooter', expectedSize: [0.46, 0.34, 0.30] },
+  { id: 'chucker', expectedSize: [0.56, 0.38, 0.24] },
+  { id: 'slot_unit', expectedSize: [2.24, 0.84, 0.44] },
+  { id: 'roulette_wheel', expectedSize: [1.96, 1.96, 0.25] },
+  { id: 'hopper_chute', expectedSize: [0.50, 0.44, 0.50] },
+];
+
+/** スロットユニット操作用ハンドル */
+export interface SlotUnitRefs {
+  readonly group: THREE.Group;
+  readonly reels: [THREE.Object3D, THREE.Object3D, THREE.Object3D];
+  readonly frameMaterial: THREE.MeshStandardMaterial;
+}
+
+/** チャッカー操作用ハンドル */
+export interface ChuckerRefs {
+  readonly group: THREE.Group;
+  readonly ledMaterial: THREE.MeshStandardMaterial;
+}
+
+/** ルーレットユニット操作用ハンドル */
+export interface RouletteRefs {
+  readonly group: THREE.Group;
+  readonly rotor: THREE.Object3D;
+  readonly pin: THREE.Object3D;
+  readonly ledRingMaterial: THREE.MeshStandardMaterial;
+}
 
 /**
- * 仮形状およびアセット生成ファクトリ
- * 後のフェーズ（v0.4.0）で Blender 製 .glb 差し替えへ対応できる構成
+ * Blender 製 .glb アセットの非同期読み込み・寸法検証・自動バインドおよび仮形状フォールバックを担うクラス
  */
 export class AssetRegistry {
+  private readonly loadedModels = new Map<ModelAssetId, THREE.Group>();
+  private readonly loader = new GLTFLoader();
+  private reelTextureCache: THREE.CanvasTexture | null = null;
+  private rouletteTextureCache: THREE.CanvasTexture | null = null;
+
   /**
-   * メダル描画用の単一ジオメトリとマテリアルを生成する
+   * public/models/*.glb を一括で事前読み込みする（未配置ファイルは安全に仮形状フォールバック）
+   */
+  public async preloadAll(): Promise<void> {
+    const tasks = MODEL_SPECS.map((spec) => this.tryLoadModel(spec));
+    await Promise.allSettled(tasks);
+    console.info(
+      `AssetRegistry: ${this.loadedModels.size}/${MODEL_SPECS.length} GLB models loaded`
+    );
+  }
+
+  /**
+   * 指定モデルを読み込み済みか返す
+   */
+  public hasModel(id: ModelAssetId): boolean {
+    return this.loadedModels.has(id);
+  }
+
+  /**
+   * 単一 .glb の存在・マジックヘッダを検証して読み込み、バウンディングボックス寸法をチェックする
+   */
+  private async tryLoadModel(spec: ModelSpec): Promise<void> {
+    const url = `/models/${spec.id}.glb`;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return;
+
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength < 12) return;
+
+      // glTF Binary マジックナンバー "glTF" (0x46546C67) を検証（SPA HTML フォールバック誤読防止）
+      const magic = new DataView(buffer).getUint32(0, true);
+      if (magic !== 0x46546c67) return;
+
+      const gltf = await this.loader.parseAsync(buffer, '/models/');
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+
+      this.configureLoadedMeshes(root);
+      this.validateDimensions(spec, root);
+      this.loadedModels.set(spec.id, root);
+    } catch (err) {
+      console.warn(`AssetRegistry fallback (${spec.id}):`, err);
+    }
+  }
+
+  /**
+   * 読み込んだメッシュのシャドウおよび透過設定を整える
+   */
+  private configureLoadedMeshes(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = obj.material;
+      const isTransparent =
+        mat instanceof THREE.Material && (mat.transparent || mat.opacity < 0.99);
+      obj.castShadow = !isTransparent;
+      obj.receiveShadow = !isTransparent;
+    });
+  }
+
+  /**
+   * 読み込んだモデルのバウンディングボックスと想定寸法の乖離を検証する
+   */
+  private validateDimensions(spec: ModelSpec, root: THREE.Object3D): void {
+    const box = new THREE.Box3().setFromObject(root);
+    if (box.isEmpty()) return;
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const [ew, eh, ed] = spec.expectedSize;
+    const ratioW = size.x / ew;
+    const ratioH = size.y / eh;
+    const ratioD = size.z / ed;
+    if (
+      ratioW < 0.5 ||
+      ratioW > 2.0 ||
+      ratioH < 0.5 ||
+      ratioH > 2.0 ||
+      ratioD < 0.5 ||
+      ratioD > 2.0
+    ) {
+      console.warn(
+        `[AssetRegistry] 寸法乖離 (${spec.id}): 実際=(${size.x.toFixed(2)}, ${size.y.toFixed(2)}, ${size.z.toFixed(2)}) 想定=(${ew}, ${eh}, ${ed})`
+      );
+    }
+  }
+
+  /**
+   * クローン時にマテリアルを独立させて個別発光制御できるようにする
+   */
+  private cloneModelScene(id: ModelAssetId): THREE.Group | null {
+    const src = this.loadedModels.get(id);
+    if (!src) return null;
+    const clone = src.clone(true);
+    clone.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (Array.isArray(obj.material)) {
+          obj.material = obj.material.map((m) => m.clone());
+        } else if (obj.material instanceof THREE.Material) {
+          obj.material = obj.material.clone();
+        }
+      }
+    });
+    return clone;
+  }
+
+  /**
+   * メダル描画用の単一ジオメトリとマテリアルを生成する（medal.glb 優先）
    */
   public createMedalAssets(): {
-    geometry: THREE.CylinderGeometry;
-    material: THREE.MeshStandardMaterial;
+    geometry: THREE.BufferGeometry;
+    material: THREE.Material;
   } {
+    const loaded = this.cloneModelScene('medal');
+    if (loaded) {
+      let foundMesh: THREE.Mesh | null = null;
+      loaded.traverse((obj) => {
+        if (!foundMesh && obj instanceof THREE.Mesh) {
+          foundMesh = obj;
+        }
+      });
+      if (foundMesh) {
+        const mesh = foundMesh as THREE.Mesh;
+        mesh.updateMatrixWorld(true);
+        const geo = mesh.geometry.clone();
+        // ローカル変換がある場合は頂点へ焼き込み InstancedMesh のスケールと一致させる
+        if (!mesh.matrixWorld.equals(new THREE.Matrix4())) {
+          geo.applyMatrix4(mesh.matrixWorld);
+        }
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        return { geometry: geo, material: mat };
+      }
+    }
+
     const geometry = new THREE.CylinderGeometry(
       CONFIG.MEDAL.RADIUS,
       CONFIG.MEDAL.RADIUS,
@@ -21,18 +206,24 @@ export class AssetRegistry {
     );
     const material = new THREE.MeshStandardMaterial({
       color: 0xffcf48,
-      metalness: 0.50,
-      roughness: 0.30,
+      metalness: 0.72,
+      roughness: 0.26,
       emissive: 0x2b1d00,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.18,
     });
     return { geometry, material };
   }
 
   /**
-   * 筐体・下段フィールド・ガター・バックボード・ピン・前面ガイドの仮メッシュ群を生成する
+   * 筐体・下段フィールド・ガター・バックボード・ピン・前面ガイドを生成する（cabinet_body.glb 優先）
    */
   public createCabinetGroup(): THREE.Group {
+    const loaded = this.cloneModelScene('cabinet_body');
+    if (loaded) {
+      loaded.name = 'CabinetGLB';
+      return loaded;
+    }
+
     const group = new THREE.Group();
     group.name = 'CabinetProvisional';
 
@@ -51,12 +242,6 @@ export class AssetRegistry {
       metalness: 0.8,
       roughness: 0.28,
     });
-    const neonCyanMat = new THREE.MeshStandardMaterial({
-      color: 0x00d9ff,
-      emissive: 0x00b4d8,
-      emissiveIntensity: 0.85,
-      roughness: 0.2,
-    });
     const pinMat = new THREE.MeshStandardMaterial({
       color: 0xd9e4ff,
       metalness: 0.9,
@@ -71,7 +256,14 @@ export class AssetRegistry {
       depthWrite: false,
     });
 
-    // 1. 下段プレイフィールド（上面が Y = 0）
+    const createLedMat = (): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({
+        color: 0x00d9ff,
+        emissive: new THREE.Color(0x00d9ff),
+        emissiveIntensity: 1.25,
+        roughness: 0.2,
+      });
+
     const lowerGeo = new THREE.BoxGeometry(
       CONFIG.LOWER_TABLE.WIDTH,
       CONFIG.LOWER_TABLE.THICKNESS,
@@ -83,7 +275,6 @@ export class AssetRegistry {
     lowerMesh.castShadow = true;
     group.add(lowerMesh);
 
-    // 下段手前エッジのゴールド装飾ライン
     const frontTrim = new THREE.Mesh(
       new THREE.BoxGeometry(CONFIG.LOWER_TABLE.WIDTH + 0.02, 0.04, 0.05),
       trimGoldMat
@@ -91,7 +282,6 @@ export class AssetRegistry {
     frontTrim.position.set(0, -0.02, CONFIG.LOWER_TABLE.DEPTH / 2 - 0.01);
     group.add(frontTrim);
 
-    // 2. 左右ガター外壁（ロスト溝の外側フレーム）
     const outerWallGeo = new THREE.BoxGeometry(0.14, 1.45, 3.00);
     for (const sign of [-1, 1] as const) {
       const wall = new THREE.Mesh(outerWallGeo, bodyMat);
@@ -100,13 +290,12 @@ export class AssetRegistry {
       wall.receiveShadow = true;
       group.add(wall);
 
-      // 外壁トップのネオンアクセント
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 2.96), neonCyanMat);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 2.96), createLedMat());
+      strip.name = sign < 0 ? 'LED_Main_L' : 'LED_Main_R';
       strip.position.set(sign * (CONFIG.CABINET.GUTTER_OUTER_X + 0.07), 1.09, -0.15);
       group.add(strip);
     }
 
-    // 3. 上段サイドガイド（上段のメダルが直接横へ逸れるのを防ぐ内壁）
     const upperSideGeo = new THREE.BoxGeometry(0.05, 1.05, 1.95);
     for (const sign of [-1, 1] as const) {
       const upperSide = new THREE.Mesh(upperSideGeo, bodyMat);
@@ -116,7 +305,6 @@ export class AssetRegistry {
       group.add(upperSide);
     }
 
-    // 4. バックボード（奥壁：底面 Y = 0.23 〜 上端 Y = 3.23）
     const backWallGeo = new THREE.BoxGeometry(3.60, CONFIG.CABINET.BACK_WALL_HEIGHT, 0.16);
     const backWall = new THREE.Mesh(backWallGeo, bodyMat);
     backWall.position.set(
@@ -128,12 +316,11 @@ export class AssetRegistry {
     backWall.castShadow = true;
     group.add(backWall);
 
-    // 上部アーチのネオンバー
-    const archBar = new THREE.Mesh(new THREE.BoxGeometry(4.40, 0.14, 0.24), neonCyanMat);
-    archBar.position.set(0, 3.15, CONFIG.CABINET.BACK_WALL_Z + 0.04);
+    const archBar = new THREE.Mesh(new THREE.BoxGeometry(4.40, 0.12, 0.24), createLedMat());
+    archBar.name = 'LED_Arch';
+    archBar.position.set(0, 3.65, CONFIG.CABINET.BACK_WALL_Z + 0.04);
     group.add(archBar);
 
-    // 5. バックボード上の金属ピン（物理コライダーと同一座標）
     const pinLength = Math.abs(CONFIG.CABINET.FRONT_GLASS_Z - CONFIG.CABINET.BACK_WALL_Z);
     const pinGeo = new THREE.CylinderGeometry(
       CONFIG.CABINET.PIN_RADIUS,
@@ -151,7 +338,6 @@ export class AssetRegistry {
       group.add(pinMesh);
     }
 
-    // 6. 投入シュート前面の透明アクリルガイド
     const glassHeight =
       CONFIG.CABINET.FRONT_GLASS_MAX_Y - CONFIG.CABINET.FRONT_GLASS_MIN_Y;
     const glassMesh = new THREE.Mesh(
@@ -165,13 +351,35 @@ export class AssetRegistry {
     );
     group.add(glassMesh);
 
+    const guardMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      metalness: 0.75,
+      roughness: 0.25,
+    });
+    for (const sign of [-1, 1] as const) {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 1.22), guardMat);
+      guard.position.set(sign * CONFIG.CABINET.SIDE_WALL_X, 0.34, 0.45);
+      guard.castShadow = true;
+      group.add(guard);
+    }
+
     return group;
   }
 
   /**
-   * 往復する上段プッシャー台の仮メッシュを生成する
+   * 往復する上段プッシャー台を生成する（pusher_table.glb 優先）
    */
   public createPusherMesh(): THREE.Group {
+    const loaded = this.cloneModelScene('pusher_table');
+    if (loaded) {
+      // pusher_table.glb は上面中央 (0,0,0) 原点のため Y = TOP_Y に配置して物理コライダーと一致させる
+      const wrapper = new THREE.Group();
+      wrapper.name = 'PusherGLB';
+      loaded.position.y = CONFIG.PUSHER.TOP_Y;
+      wrapper.add(loaded);
+      return wrapper;
+    }
+
     const group = new THREE.Group();
     const height = CONFIG.PUSHER.TOP_Y - CONFIG.PUSHER.BOTTOM_Y;
     const centerY = CONFIG.PUSHER.BOTTOM_Y + height / 2;
@@ -189,16 +397,16 @@ export class AssetRegistry {
     body.receiveShadow = true;
     group.add(body);
 
-    // プッシャー前面の発光ライン
     const frontEdge = new THREE.Mesh(
       new THREE.BoxGeometry(CONFIG.PUSHER.WIDTH, 0.04, 0.04),
       new THREE.MeshStandardMaterial({
         color: 0x00e5ff,
-        emissive: 0x00b8d4,
-        emissiveIntensity: 0.9,
+        emissive: new THREE.Color(0x00e5ff),
+        emissiveIntensity: 1.25,
         roughness: 0.2,
       })
     );
+    frontEdge.name = 'LED_Pusher_Edge';
     frontEdge.position.set(0, CONFIG.PUSHER.TOP_Y - 0.02, CONFIG.PUSHER.DEPTH / 2);
     group.add(frontEdge);
 
@@ -206,23 +414,576 @@ export class AssetRegistry {
   }
 
   /**
-   * 上部シューター（発射ノズル）の仮メッシュを生成する
+   * 上段前面中央に追従するスタートチャッカーを生成する（chucker.glb 優先）
+   */
+  public createChuckerMesh(): ChuckerRefs {
+    const loaded = this.cloneModelScene('chucker');
+    if (loaded) {
+      loaded.name = 'ChuckerGLB';
+      loaded.position.set(0, CONFIG.PUSHER.TOP_Y, CONFIG.PUSHER.DEPTH / 2 + 0.04);
+
+      const ledMat = this.findFirstLedMaterial(loaded, 'LED_Chucker');
+      if (ledMat) {
+        return { group: loaded, ledMaterial: ledMat };
+      }
+
+      const fallbackMat = new THREE.MeshStandardMaterial({
+        color: 0x00f5d4,
+        emissive: new THREE.Color(0x00f5d4),
+        emissiveIntensity: 1.45,
+      });
+      return { group: loaded, ledMaterial: fallbackMat };
+    }
+
+    const group = new THREE.Group();
+    group.name = 'ChuckerProvisional';
+    group.position.set(0, CONFIG.PUSHER.TOP_Y, CONFIG.PUSHER.DEPTH / 2 + 0.04);
+
+    const ledMaterial = new THREE.MeshStandardMaterial({
+      color: 0x00f5d4,
+      emissive: new THREE.Color(0x00f5d4),
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+    });
+
+    const w = CONFIG.CHUCKER.WIDTH;
+    const h = CONFIG.CHUCKER.HEIGHT;
+    const postThick = 0.045;
+
+    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(postThick, h, 0.08), ledMaterial);
+    leftPost.name = 'LED_Chucker';
+    leftPost.position.set(-w / 2, h / 2, 0);
+    group.add(leftPost);
+
+    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(postThick, h, 0.08), ledMaterial);
+    rightPost.name = 'LED_Chucker';
+    rightPost.position.set(w / 2, h / 2, 0);
+    group.add(rightPost);
+
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + postThick, 0.05, 0.10), ledMaterial);
+    topBar.name = 'LED_Chucker';
+    topBar.position.set(0, h, 0);
+    group.add(topBar);
+
+    const gateField = new THREE.Mesh(
+      new THREE.PlaneGeometry(w - postThick, h - 0.04),
+      new THREE.MeshBasicMaterial({
+        color: 0x00f5d4,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    gateField.position.set(0, h / 2, 0);
+    group.add(gateField);
+
+    return { group, ledMaterial };
+  }
+
+  /**
+   * 3桁3Dドラムスロットユニットを生成する（slot_unit.glb 優先・制御ノード自動バインド）
+   */
+  public createSlotUnitMesh(): SlotUnitRefs {
+    const reelTexture = this.getReelTexture();
+    const reelMat = new THREE.MeshStandardMaterial({
+      map: reelTexture,
+      emissiveMap: reelTexture,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+      metalness: 0.1,
+    });
+
+    const loaded = this.cloneModelScene('slot_unit');
+    if (loaded) {
+      loaded.name = 'SlotUnitGLB';
+      loaded.position.set(0, 3.16, CONFIG.CABINET.BACK_WALL_Z + 0.22);
+
+      const r0 = loaded.getObjectByName('Reel_0');
+      const r1 = loaded.getObjectByName('Reel_1');
+      const r2 = loaded.getObjectByName('Reel_2');
+      const frameMat =
+        this.findFirstLedMaterial(loaded, 'LED_Slot_Frame') ??
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: new THREE.Color(0x38bdf8),
+          emissiveIntensity: 1.35,
+        });
+
+      if (r0 && r1 && r2) {
+        // .glb 内リールの回転軸・絵柄テクスチャをプログラム側と統一する
+        const reelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.46, 32, 1, true);
+        for (const reelNode of [r0, r1, r2]) {
+          // 既存の子をクリアし、正確なUVを持つドラムメッシュをバインド
+          reelNode.clear();
+          const drum = new THREE.Mesh(reelGeo, reelMat);
+          drum.rotation.z = Math.PI / 2;
+          reelNode.add(drum);
+        }
+        return {
+          group: loaded,
+          reels: [r0, r1, r2],
+          frameMaterial: frameMat,
+        };
+      }
+      console.warn('[AssetRegistry] slot_unit.glb に Reel_0〜2 が見つからないため仮形状へフォールバック');
+    }
+
+    const group = new THREE.Group();
+    group.name = 'SlotUnitProvisional';
+    group.position.set(0, 3.16, CONFIG.CABINET.BACK_WALL_Z + 0.22);
+
+    const housingMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      metalness: 0.65,
+      roughness: 0.35,
+    });
+    const frameMaterial = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+    });
+
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(2.10, 0.72, 0.34), housingMat);
+    housing.position.set(0, 0, -0.06);
+    group.add(housing);
+
+    const bezelTop = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.06, 0.40), frameMaterial);
+    bezelTop.name = 'LED_Slot_Frame';
+    bezelTop.position.set(0, 0.39, -0.02);
+    group.add(bezelTop);
+
+    const bezelBottom = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.06, 0.40), frameMaterial);
+    bezelBottom.name = 'LED_Slot_Frame';
+    bezelBottom.position.set(0, -0.39, -0.02);
+    group.add(bezelBottom);
+
+    for (const sign of [-1, 1] as const) {
+      const bezelSide = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.84, 0.40), frameMaterial);
+      bezelSide.name = 'LED_Slot_Frame';
+      bezelSide.position.set(sign * 1.08, 0, -0.02);
+      group.add(bezelSide);
+    }
+
+    const winLineMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: new THREE.Color(0xffb703),
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+    });
+    for (const sign of [-1, 1] as const) {
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.06), winLineMat);
+      marker.position.set(sign * 0.96, 0, 0.22);
+      group.add(marker);
+    }
+
+    const reelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.46, 32, 1, true);
+    const reels: THREE.Object3D[] = [];
+    const offsetsX = [-0.58, 0, 0.58];
+    for (let i = 0; i < 3; i++) {
+      const pivot = new THREE.Group();
+      pivot.name = `Reel_${i}`;
+      pivot.position.set(offsetsX[i], 0, 0.02);
+      const reel = new THREE.Mesh(reelGeo, reelMat);
+      reel.rotation.z = Math.PI / 2;
+      pivot.add(reel);
+      group.add(pivot);
+      reels.push(pivot);
+    }
+
+    return {
+      group,
+      reels: reels as [THREE.Object3D, THREE.Object3D, THREE.Object3D],
+      frameMaterial,
+    };
+  }
+
+  /**
+   * 3Dドラムリール側面用テクスチャを取得・生成する
+   */
+  private getReelTexture(): THREE.CanvasTexture {
+    if (this.reelTextureCache) return this.reelTextureCache;
+
+    const cellW = 256;
+    const cellH = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = cellW * SLOT_SYMBOLS.length;
+    canvas.height = cellH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('リールテクスチャ用 2D コンテキストを取得できませんでした。');
+    }
+
+    const palette: Record<SlotSymbol, { bg: string; fg: string; stroke: string }> = {
+      '1': { bg: '#2b0918', fg: '#ff4d6d', stroke: '#ffd166' },
+      '2': { bg: '#091f36', fg: '#38bdf8', stroke: '#bae6fd' },
+      '3': { bg: '#2b0918', fg: '#ff758f', stroke: '#ffd166' },
+      '4': { bg: '#091f36', fg: '#60a5fa', stroke: '#bfdbfe' },
+      '5': { bg: '#2b0918', fg: '#fb7185', stroke: '#fde047' },
+      '6': { bg: '#091f36', fg: '#22d3ee', stroke: '#a5f3fc' },
+      '7': { bg: '#3b0764', fg: '#fde047', stroke: '#ff007f' },
+      BALL: { bg: '#052e2b', fg: '#34d399', stroke: '#f472b6' },
+    };
+
+    SLOT_SYMBOLS.forEach((symbol, index) => {
+      const x0 = index * cellW;
+      const theme = palette[symbol];
+
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(x0, 0, cellW, cellH);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(x0 + 3, 3, cellW - 6, cellH - 6);
+
+      ctx.save();
+      ctx.translate(x0 + cellW / 2, cellH / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      if (symbol === 'BALL') {
+        ctx.beginPath();
+        ctx.arc(0, -14, 54, 0, Math.PI * 2);
+        ctx.fillStyle = '#10b981';
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#f472b6';
+        ctx.stroke();
+
+        ctx.font = 'bold 42px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('BALL', 0, 68);
+      } else {
+        ctx.font = '900 156px "Segoe UI", sans-serif';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = theme.stroke;
+        ctx.strokeText(symbol, 0, 6);
+        ctx.fillStyle = theme.fg;
+        ctx.fillText(symbol, 0, 6);
+      }
+      ctx.restore();
+    });
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    this.reelTextureCache = tex;
+    return tex;
+  }
+
+  /**
+   * 盤面上の特殊ボールを生成する（field_ball.glb 優先）
+   */
+  public createFieldBallMesh(): THREE.Group {
+    const loaded = this.cloneModelScene('field_ball');
+    if (loaded) {
+      loaded.name = 'FieldBallGLB';
+      return loaded;
+    }
+
+    const group = new THREE.Group();
+    group.name = 'FieldBallProvisional';
+
+    const outer = new THREE.Mesh(
+      new THREE.SphereGeometry(CONFIG.BALL.RADIUS, 24, 18),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: 0.55,
+        roughness: 0.15,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    outer.castShadow = true;
+    group.add(outer);
+
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(CONFIG.BALL.RADIUS * 0.54, 16, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 1.5,
+        roughness: 0.2,
+      })
+    );
+    group.add(core);
+
+    return group;
+  }
+
+  /**
+   * 大量払い出し用の左右上部ホッパーシュートを生成する（hopper_chute.glb 優先）
+   */
+  public createHopperChutesGroup(): THREE.Group {
+    const group = new THREE.Group();
+    const hasGlb = this.hasModel('hopper_chute');
+    group.name = hasGlb ? 'HopperChutesGLB' : 'HopperChutesProvisional';
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.7,
+      roughness: 0.32,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      metalness: 0.8,
+      roughness: 0.25,
+    });
+
+    for (const sign of [-1, 1] as const) {
+      const loaded = this.cloneModelScene('hopper_chute');
+      if (loaded) {
+        loaded.position.set(
+          sign * CONFIG.SLOT.HOPPER_X_OFFSET,
+          CONFIG.SLOT.HOPPER_Y + 0.12,
+          CONFIG.SLOT.HOPPER_Z
+        );
+        group.add(loaded);
+        continue;
+      }
+
+      const chute = new THREE.Group();
+      chute.position.set(
+        sign * CONFIG.SLOT.HOPPER_X_OFFSET,
+        CONFIG.SLOT.HOPPER_Y + 0.12,
+        CONFIG.SLOT.HOPPER_Z
+      );
+
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.34, 16), mat);
+      body.rotation.x = 0.25;
+      body.castShadow = true;
+      chute.add(body);
+
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 10, 20), rimMat);
+      rim.rotation.x = Math.PI / 2 + 0.25;
+      rim.position.set(0, -0.16, 0.04);
+      chute.add(rim);
+
+      group.add(chute);
+    }
+
+    return group;
+  }
+
+  /**
+   * 12ポケット JP ルーレットを生成する（roulette_wheel.glb 優先・制御ノード自動バインド）
+   */
+  public createRouletteWheelMesh(): RouletteRefs {
+    const r = CONFIG.JP.ROULETTE_RADIUS;
+    const faceTex = this.getRouletteTexture();
+
+    const loaded = this.cloneModelScene('roulette_wheel');
+    if (loaded) {
+      loaded.name = 'RouletteWheelGLB';
+      loaded.position.set(0, CONFIG.JP.ROULETTE_Y, CONFIG.JP.ROULETTE_Z);
+
+      const rotor = loaded.getObjectByName('Roulette_Rotor');
+      const pin = loaded.getObjectByName('Roulette_Pin');
+      const ledRingMat =
+        this.findFirstLedMaterial(loaded, 'LED_Roulette_Ring') ??
+        new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          emissive: new THREE.Color(0xf59e0b),
+          emissiveIntensity: 1.45,
+        });
+
+      if (rotor && pin) {
+        // 12ポケットの絵柄円盤とプログラム角度を100%一致させるため盤面テクスチャを貼付
+        const existingFace = rotor.getObjectByName('Roulette_Face');
+        const faceMat = new THREE.MeshStandardMaterial({
+          map: faceTex,
+          emissiveMap: faceTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.42,
+          roughness: 0.35,
+        });
+        if (existingFace instanceof THREE.Mesh) {
+          existingFace.geometry.dispose();
+          existingFace.geometry = new THREE.CircleGeometry(r * 0.97, 48);
+          existingFace.material = faceMat;
+        } else {
+          const face = new THREE.Mesh(new THREE.CircleGeometry(r * 0.97, 48), faceMat);
+          face.position.z = 0.025;
+          rotor.add(face);
+        }
+        return { group: loaded, rotor, pin, ledRingMaterial: ledRingMat };
+      }
+      console.warn(
+        '[AssetRegistry] roulette_wheel.glb に Roulette_Rotor / Roulette_Pin が見つからないため仮形状へフォールバック'
+      );
+    }
+
+    const group = new THREE.Group();
+    group.name = 'RouletteWheelProvisional';
+    group.position.set(0, CONFIG.JP.ROULETTE_Y, CONFIG.JP.ROULETTE_Z);
+
+    const ledRingMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.06, 0.055, 14, 48), ledRingMaterial);
+    ring.name = 'LED_Roulette_Ring';
+    group.add(ring);
+
+    const back = new THREE.Mesh(
+      new THREE.CylinderGeometry(r + 0.04, r + 0.04, 0.14, 36),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.35 })
+    );
+    back.rotation.x = Math.PI / 2;
+    back.position.z = -0.09;
+    group.add(back);
+
+    const rotor = new THREE.Group();
+    rotor.name = 'Roulette_Rotor';
+
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 48),
+      new THREE.MeshStandardMaterial({
+        map: faceTex,
+        emissiveMap: faceTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.42,
+        roughness: 0.35,
+      })
+    );
+    face.position.z = 0.01;
+    rotor.add(face);
+
+    const pinGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.10, 10);
+    const pinMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    for (let i = 0; i < 12; i++) {
+      const angle = (i + 0.5) * (Math.PI / 6);
+      const peg = new THREE.Mesh(pinGeo, pinMat);
+      peg.rotation.x = Math.PI / 2;
+      peg.position.set(Math.cos(angle) * (r * 0.91), Math.sin(angle) * (r * 0.91), 0.05);
+      rotor.add(peg);
+    }
+
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.10, 24),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.88, roughness: 0.22 })
+    );
+    hub.rotation.x = Math.PI / 2;
+    hub.position.z = 0.05;
+    rotor.add(hub);
+
+    group.add(rotor);
+
+    const pin = new THREE.Group();
+    pin.name = 'Roulette_Pin';
+    pin.position.set(0, r + 0.03, 0.09);
+
+    const needle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.075, 0.24, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a85,
+        emissive: new THREE.Color(0xff2a85),
+        emissiveIntensity: 1.35,
+        roughness: 0.25,
+      })
+    );
+    needle.rotation.z = Math.PI;
+    needle.position.set(0, -0.10, 0);
+    pin.add(needle);
+
+    group.add(pin);
+
+    return { group, rotor, pin, ledRingMaterial };
+  }
+
+  /**
+   * 12ポケット ルーレット盤面用テクスチャを取得・生成する
+   */
+  private getRouletteTexture(): THREE.CanvasTexture {
+    if (this.rouletteTextureCache) return this.rouletteTextureCache;
+
+    const size = 1024;
+    const cx = size / 2;
+    const cy = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('ルーレット盤面用 2D コンテキストを取得できませんでした。');
+    }
+
+    const slice = (Math.PI * 2) / JP_POCKETS.length;
+    JP_POCKETS.forEach((pocket, idx) => {
+      const centerAngle = -Math.PI / 2 + idx * slice;
+      const start = centerAngle - slice / 2;
+      const end = centerAngle + slice / 2;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, cx - 8, start, end);
+      ctx.closePath();
+      ctx.fillStyle = pocket.color;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(centerAngle + Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font =
+        pocket.kind === 'GRAND_JP'
+          ? '900 48px "Segoe UI", sans-serif'
+          : '800 44px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+      ctx.lineWidth = 6;
+      ctx.strokeText(pocket.shortLabel, 0, -cx * 0.64);
+      ctx.fillText(pocket.shortLabel, 0, -cx * 0.64);
+      ctx.restore();
+    });
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.rouletteTextureCache = tex;
+    return tex;
+  }
+
+  /**
+   * 上部シューター（発射ノズル）を生成する（shooter.glb 優先）
    */
   public createShooterMesh(): THREE.Group {
     const group = new THREE.Group();
+    const loaded = this.cloneModelScene('shooter');
+    if (loaded) {
+      loaded.name = 'ShooterGLB';
+      group.add(loaded);
+    } else {
+      const nozzle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.24, 0.24),
+        new THREE.MeshStandardMaterial({
+          color: 0xff9f1c,
+          metalness: 0.75,
+          roughness: 0.28,
+        })
+      );
+      nozzle.name = 'Shooter_Nozzle';
+      nozzle.castShadow = true;
+      group.add(nozzle);
+    }
 
-    const nozzle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.24, 0.24),
-      new THREE.MeshStandardMaterial({
-        color: 0xff9f1c,
-        metalness: 0.75,
-        roughness: 0.28,
-      })
-    );
-    nozzle.castShadow = true;
-    group.add(nozzle);
-
-    // 照準が直感的に分かる薄い垂直ガイド線
     const aimGuide = new THREE.Mesh(
       new THREE.BoxGeometry(0.015, 0.65, 0.015),
       new THREE.MeshBasicMaterial({
@@ -235,5 +996,41 @@ export class AssetRegistry {
     group.add(aimGuide);
 
     return group;
+  }
+
+  /**
+   * 指定プレフィックス名のノード配下から最初の MeshStandardMaterial を探す
+   */
+  private findFirstLedMaterial(
+    root: THREE.Object3D,
+    targetPrefix: string
+  ): THREE.MeshStandardMaterial | null {
+    const target = root.getObjectByName(targetPrefix);
+    if (target) {
+      let found: THREE.MeshStandardMaterial | null = null;
+      target.traverse((obj) => {
+        if (
+          !found &&
+          obj instanceof THREE.Mesh &&
+          obj.material instanceof THREE.MeshStandardMaterial
+        ) {
+          found = obj.material;
+        }
+      });
+      if (found) return found;
+    }
+
+    let fallback: THREE.MeshStandardMaterial | null = null;
+    root.traverse((obj) => {
+      if (
+        !fallback &&
+        obj instanceof THREE.Mesh &&
+        obj.name.startsWith(targetPrefix) &&
+        obj.material instanceof THREE.MeshStandardMaterial
+      ) {
+        fallback = obj.material;
+      }
+    });
+    return fallback;
   }
 }

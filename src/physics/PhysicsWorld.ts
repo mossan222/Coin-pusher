@@ -2,15 +2,20 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../core/Config.ts';
 
 /** センサーゾーン種別 */
-export type ZoneType = 'win' | 'lost';
+export type ZoneType = 'win' | 'lost' | 'chucker';
 
 export interface ZoneHitEvent {
   readonly targetColliderHandle: number;
   readonly zone: ZoneType;
 }
 
+export interface PhysicsStepResult {
+  readonly zoneHits: ZoneHitEvent[];
+  readonly clinkCount: number;
+}
+
 /**
- * Rapier3D 物理ワールドの初期化・固定タイムステップ更新・センサーイベント収集を担うクラス
+ * Rapier3D 物理ワールドの初期化・固定タイムステップ更新・センサー/衝突イベント収集を担うクラス
  */
 export class PhysicsWorld {
   public readonly world: RAPIER.World;
@@ -42,16 +47,17 @@ export class PhysicsWorld {
   }
 
   /**
-   * 固定タイムステップ（1/60s）で物理演算を進め、ステップ終了後にセンサー接触イベントを返す
+   * 固定タイムステップ（1/60s）で物理演算を進め、センサーおよび衝突イベントを返す
    */
   public step(
     frameDtSeconds: number,
     onPreSubstep: (fixedDt: number) => void
-  ): ZoneHitEvent[] {
+  ): PhysicsStepResult {
     const clampedDt = Math.min(Math.max(frameDtSeconds, 0), CONFIG.PHYSICS.MAX_FRAME_DELTA);
     this.accumulator += clampedDt;
 
-    const hitEvents: ZoneHitEvent[] = [];
+    const zoneHits: ZoneHitEvent[] = [];
+    let clinkCount = 0;
     let substeps = 0;
 
     while (
@@ -66,13 +72,15 @@ export class PhysicsWorld {
         if (!started) return;
         const zone1 = this.sensorMap.get(h1);
         if (zone1 !== undefined) {
-          hitEvents.push({ targetColliderHandle: h2, zone: zone1 });
+          zoneHits.push({ targetColliderHandle: h2, zone: zone1 });
           return;
         }
         const zone2 = this.sensorMap.get(h2);
         if (zone2 !== undefined) {
-          hitEvents.push({ targetColliderHandle: h1, zone: zone2 });
+          zoneHits.push({ targetColliderHandle: h1, zone: zone2 });
+          return;
         }
+        clinkCount += 1;
       });
 
       this.accumulator -= CONFIG.PHYSICS.FIXED_DT;
@@ -84,7 +92,7 @@ export class PhysicsWorld {
       this.accumulator = 0;
     }
 
-    return hitEvents;
+    return { zoneHits, clinkCount };
   }
 
   /**

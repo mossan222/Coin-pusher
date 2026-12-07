@@ -12,7 +12,7 @@ export class CabinetColliders {
     const world = physics.world;
     this.createStaticCabinet(world);
     this.createZoneSensors(physics);
-    this.pusherBody = this.createPusherBody(world);
+    this.pusherBody = this.createPusherBody(world, physics);
   }
 
   /**
@@ -139,12 +139,21 @@ export class CabinetColliders {
         .setRestitution(0.42);
       world.createCollider(pinDesc, fixedBody);
     }
+
+    // 7. 特殊ボールのサイドロスト防止ガイドバー（メダルは下を潜り、ボールだけ内側へ弾く）
+    for (const sign of [-1, 1] as const) {
+      const ballGuardDesc = RAPIER.ColliderDesc.cuboid(0.04 / 2, 0.14 / 2, 1.22 / 2)
+        .setTranslation(sign * CONFIG.CABINET.SIDE_WALL_X, 0.36, 0.45)
+        .setFriction(0.15)
+        .setRestitution(0.35);
+      world.createCollider(ballGuardDesc, fixedBody);
+    }
   }
 
   /**
-   * 往復運動する上段プッシャー台のキネマティック剛体を生成する
+   * 往復運動する上段プッシャー台のキネマティック剛体および追従チャッカーセンサーを生成する
    */
-  private createPusherBody(world: RAPIER.World): RAPIER.RigidBody {
+  private createPusherBody(world: RAPIER.World, physics: PhysicsWorld): RAPIER.RigidBody {
     const initialCenterZ = CONFIG.PUSHER.BASE_FRONT_Z - CONFIG.PUSHER.DEPTH / 2;
     const body = world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 0, initialCenterZ)
@@ -163,6 +172,20 @@ export class CabinetColliders {
       .setRestitution(CONFIG.PUSHER.RESTITUTION);
 
     world.createCollider(colliderDesc, body);
+
+    // 上段前面・中央1箇所に連動するチャッカーセンサー
+    const chuckerDesc = RAPIER.ColliderDesc.cuboid(
+      CONFIG.CHUCKER.SENSOR_HALF_WIDTH,
+      CONFIG.CHUCKER.SENSOR_HALF_HEIGHT,
+      CONFIG.CHUCKER.SENSOR_HALF_DEPTH
+    )
+      .setTranslation(0, CONFIG.CHUCKER.LOCAL_Y, CONFIG.CHUCKER.LOCAL_Z)
+      .setSensor(true)
+      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+
+    const chuckerCollider = world.createCollider(chuckerDesc, body);
+    physics.registerSensor(chuckerCollider.handle, 'chucker');
+
     return body;
   }
 
