@@ -58,6 +58,7 @@ export class HudOverlay {
   private readonly statsGridEl: HTMLElement;
   private readonly historyListEl: HTMLElement;
   private readonly resetBtnEl: HTMLButtonElement;
+  private readonly audioCreditEl: HTMLElement;
   private readonly qualityButtons: NodeListOf<HTMLButtonElement>;
 
   private bannerTimerSec = 0;
@@ -215,6 +216,8 @@ export class HudOverlay {
           <button data-hud="reset-btn" type="button" style="background:rgba(220,38,38,0.2); border:1px solid rgba(248,113,113,0.5); border-radius:8px; color:#fca5a5; font-size:12px; font-weight:700; padding:8px; cursor:pointer;">
             セーブデータをリセット
           </button>
+
+          <div data-hud="audio-credit" style="display:none; text-align:center; font-size:10px; color:#64748b; border-top:1px solid rgba(255,255,255,0.08); padding-top:8px; line-height:1.45;"></div>
         </div>
       </div>
     `;
@@ -248,6 +251,7 @@ export class HudOverlay {
     this.statsGridEl = this.root.querySelector('[data-hud="stats-grid"]') as HTMLElement;
     this.historyListEl = this.root.querySelector('[data-hud="history-list"]') as HTMLElement;
     this.resetBtnEl = this.root.querySelector('[data-hud="reset-btn"]') as HTMLButtonElement;
+    this.audioCreditEl = this.root.querySelector('[data-hud="audio-credit"]') as HTMLElement;
     this.qualityButtons = this.root.querySelectorAll('[data-quality]') as NodeListOf<HTMLButtonElement>;
 
     const stopPointer = (el: Element): void => {
@@ -390,6 +394,28 @@ export class HudOverlay {
     this.seMuteBtnEl.textContent = audio.seEnabled ? '🔊 SE：ON' : '🔇 SE：OFF';
     this.seMuteBtnEl.style.color = audio.seEnabled ? '#fbbf24' : '#f87171';
     this.seVolumeInputEl.value = String(audio.seVolume);
+  }
+
+  /**
+   * 設定モーダル下部の音源クレジット表記を更新する（外部音源未使用かつクレジット未設定時は非表示）
+   */
+  public setAudioCredit(loadedCount: number, customCreditText: string): void {
+    const trimmed = customCreditText.trim();
+    if (loadedCount <= 0 && trimmed.length === 0) {
+      this.audioCreditEl.style.display = 'none';
+      this.audioCreditEl.textContent = '';
+      return;
+    }
+
+    const parts: string[] = [];
+    if (loadedCount > 0) {
+      parts.push(`♪ カスタム音源適用中（${loadedCount}件） / Web Audio シンセ`);
+    }
+    if (trimmed.length > 0) {
+      parts.push(trimmed);
+    }
+    this.audioCreditEl.textContent = parts.join(' ｜ ');
+    this.audioCreditEl.style.display = 'block';
   }
 
   /**

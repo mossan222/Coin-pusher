@@ -1,6 +1,6 @@
 // Service Worker: アプリ本体および 3D モデル (.glb) のキャッシュ・更新管理
 const CACHE_PREFIX = 'coin-pusher-';
-const CACHE_NAME = 'coin-pusher-v1.0.1';
+const CACHE_NAME = 'coin-pusher-v1.0.2';
 
 const PRECACHE_URLS = [
   '/',
@@ -64,16 +64,18 @@ self.addEventListener('fetch', (event) => {
 
   const isStaticAsset =
     url.pathname.startsWith('/models/') ||
-    url.pathname.startsWith('/audio/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.glb') ||
-    url.pathname.endsWith('.mp3') ||
-    url.pathname.endsWith('.ogg') ||
     url.pathname.endsWith('.wasm');
 
+  const isAudioAsset =
+    url.pathname.startsWith('/audio/') ||
+    url.pathname.endsWith('.mp3') ||
+    url.pathname.endsWith('.ogg');
+
   if (isStaticAsset) {
-    // 3D モデル・ビルド済みハッシュ資産・アイコンは Cache First + バックグラウンド更新なし
+    // 3D モデル・ビルド済みハッシュ資産・アイコンは Cache First
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -89,8 +91,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML ナビゲーション・Manifest は Network First（オフライン時はキャッシュへフォールバック）
+  // HTML・Manifest・外部音源 (.mp3 / .ogg) は差し替え時の即時反映を優先し Network First
   if (
+    isAudioAsset ||
     request.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||

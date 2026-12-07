@@ -1,11 +1,22 @@
 import { CONFIG } from '../core/Config.ts';
-import { AudioAssetManager, type BgmAssetKey, type SeAssetKey } from './AudioAssetManager.ts';
+import {
+  AudioAssetManager,
+  type AudioAssetKey,
+  type BgmAssetKey,
+  type LoadedAudioAsset,
+  type SeAssetKey,
+} from './AudioAssetManager.ts';
 import { BgmSynth, type BgmScene } from './BgmSynth.ts';
 
 interface ExternalBgmTrack {
   readonly key: BgmAssetKey;
+  readonly asset: LoadedAudioAsset;
   readonly source: AudioBufferSourceNode;
   readonly gain: GainNode;
+  readonly startedAtCtxTime: number;
+  readonly loopFadeSec: number;
+  readonly loopDelaySec: number;
+  readonly sessionId: number;
 }
 
 interface ExternalSeOptions {
@@ -22,22 +33,27 @@ const SCENE_TO_BGM_KEY: Record<BgmScene, BgmAssetKey> = {
 };
 
 /**
- * Web Audio API による外部音源（.mp3 / .ogg）対応・自動シンセフォールバック付きサウンドエンジン
+ * Web Audio API による AI 生成 MP3（自動トリミング／ノーマライズ／シームレスループ）対応・
+ * シンセ自動フォールバック付きサウンドエンジン
  */
 export class SoundEngine {
   private readonly assetManager = new AudioAssetManager();
 
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private masterCompressor: DynamicsCompressorNode | null = null;
   private seGain: GainNode | null = null;
-  private seCompressor: DynamicsCompressorNode | null = null;
   private bgmGain: GainNode | null = null;
   private bgmDuckGain: GainNode | null = null;
   private bgmSynth: BgmSynth | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private activeExternalBgm: ExternalBgmTrack | null = null;
+  private externalBgmSessionId = 0;
+  private loopTimerId: number | null = null;
+  private pausedLoopRemainingSec: number | null = null;
   private synthPauseTimerId: number | null = null;
+  private onAssetsUpdatedHandler: (() => void) | null = null;
 
   private muted = false;
   private bgmEnabled = true;
@@ -50,6 +66,27 @@ export class SoundEngine {
 
   private activeVoices = 0;
   private lastClinkMs = 0;
+
+  /**
+   * 外部音源ロード完了時の通知コールバックを設定する
+   */
+  public setAssetsUpdatedHandler(handler: () => void): void {
+    this.onAssetsUpdatedHandler = handler;
+  }
+
+  /**
+   * 読み込み済みの外部音源数を返す
+   */
+  public getLoadedAudioCount(): number {
+    return this.assetManager.getLoadedKeys().length;
+  }
+
+  /**
+   * 読み込み済みの外部音源キー一覧を返す
+   */
+  public getLoadedAudioKeys(): AudioAssetKey[] {
+    return this.assetManager.getLoadedKeys();
+  }
 
   /**
    * 全体ミュート状態を返す
@@ -95,7 +132,7 @@ export class SoundEngine {
 
   /**
    * 初回ユーザー操作時に AudioContext を初期化・アンロックし、
-   * 外部音源読み込みとループ BGM 再生を開始する
+   * 外部音源読み込み（波形自動補正付き）とループ BGM 再生を開始する
    */
   public unlock(): void {
     if (!this.ctx) {
@@ -106,24 +143,23 @@ export class SoundEngine {
 
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
+      this.masterCompressor = this.ctx.createDynamicsCompressor();
       this.seGain = this.ctx.createGain();
-      this.seCompressor = this.ctx.createDynamicsCompressor();
       this.bgmGain = this.ctx.createGain();
       this.bgmDuckGain = this.ctx.createGain();
 
-      // 大量メダル払い出し時の同時発音による音割れを抑える軽量リミッター／コンプレッサー
-      this.seCompressor.threshold.value = -6;
-      this.seCompressor.knee.value = 12;
-      this.seCompressor.ratio.value = 8;
-      this.seCompressor.attack.value = 0.003;
-      this.seCompressor.release.value = 0.12;
+      // マスター段にダイナミクスコンプレッサーを配置し、大量払い出し時も音割れを防止
+      this.masterCompressor.threshold.value = -4;
+      this.masterCompressor.knee.value = 12;
+      this.masterCompressor.ratio.value = 10;
+      this.masterCompressor.attack.value = 0.003;
+      this.masterCompressor.release.value = 0.15;
 
-      this.seCompressor.connect(this.seGain);
       this.seGain.connect(this.masterGain);
-
       this.bgmDuckGain.connect(this.bgmGain);
       this.bgmGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(this.masterCompressor);
+      this.masterCompressor.connect(this.ctx.destination);
 
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       this.bgmSynth = new BgmSynth(this.ctx, this.bgmDuckGain, this.noiseBuffer);
@@ -135,12 +171,13 @@ export class SoundEngine {
 
       this.applyGains();
 
-      // public/audio/ に実在する外部音源を非同期デコード（読み込み完了次第、該当シーンなら自動切替）
+      // public/audio/ に実在する外部音源を非同期デコード・波形解析し、該当シーンなら自動切替
       void this.assetManager.preloadAll(this.ctx, (loadedKey) => {
         if (loadedKey === SCENE_TO_BGM_KEY[this.currentBgmScene]) {
           this.updateBgmPlayback();
         }
         this.syncDebugDataset();
+        this.onAssetsUpdatedHandler?.();
       });
     }
 
@@ -211,7 +248,7 @@ export class SoundEngine {
   }
 
   /**
-   * BGM シーン（通常・確変・JP）を切り替える（外部音源／シンセ間でクロスフェード対応）
+   * BGM シーン（通常・確変・JP）を切り替える（1.0〜1.5秒のクロスフェード遷移対応）
    */
   public setBgmScene(scene: BgmScene): void {
     if (this.currentBgmScene === scene) return;
@@ -237,11 +274,24 @@ export class SoundEngine {
   }
 
   /**
-   * タブ非アクティブ・スリープ時に AudioContext と BGM を安全に一時停止する
+   * タブ非アクティブ・スリープ時に AudioContext・シンセ・外部ループ予約タイマーを一時停止する
    */
   public suspendForBackground(): void {
     this.backgroundSuspended = true;
     this.bgmSynth?.pause();
+
+    if (this.loopTimerId !== null) {
+      window.clearTimeout(this.loopTimerId);
+      this.loopTimerId = null;
+    }
+    if (this.activeExternalBgm && this.ctx) {
+      const elapsed = Math.max(0, this.ctx.currentTime - this.activeExternalBgm.startedAtCtxTime);
+      this.pausedLoopRemainingSec = Math.max(
+        0.05,
+        this.activeExternalBgm.loopDelaySec - elapsed
+      );
+    }
+
     if (this.ctx && this.ctx.state === 'running') {
       void this.ctx.suspend().then(() => this.syncDebugDataset());
     } else {
@@ -250,27 +300,50 @@ export class SoundEngine {
   }
 
   /**
-   * 画面復帰時に AudioContext と BGM を再開する
+   * 画面復帰時に AudioContext と BGM（シームレスループタイマー含む）を再開する
    */
   public resumeFromBackground(): void {
     if (!this.backgroundSuspended || !this.unlocked || document.hidden) return;
     this.backgroundSuspended = false;
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume().then(() => {
+
+    const resumePlayback = (): void => {
+      const targetKey = SCENE_TO_BGM_KEY[this.currentBgmScene];
+      if (
+        this.activeExternalBgm &&
+        this.activeExternalBgm.key === targetKey &&
+        this.pausedLoopRemainingSec !== null
+      ) {
+        const remaining = this.pausedLoopRemainingSec;
+        this.pausedLoopRemainingSec = null;
+        this.scheduleNextLoop(remaining, this.activeExternalBgm.sessionId);
+      } else {
+        this.pausedLoopRemainingSec = null;
         this.updateBgmPlayback();
-        this.syncDebugDataset();
-      });
-    } else {
-      this.updateBgmPlayback();
+      }
       this.syncDebugDataset();
+    };
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().then(resumePlayback);
+    } else {
+      resumePlayback();
     }
   }
 
   /**
-   * メダル投入音を再生する（se_coin_drop があれば優先使用）
+   * メダル投入音を再生する（se_coin_drop があれば無音トリム＋ノーマライズ＋0.92〜1.08ピッチ揺らぎ）
    */
   public playInsert(): void {
-    if (this.playExternalSe('se_coin_drop', { gain: 0.72, priority: false })) return;
+    if (
+      this.playExternalSe('se_coin_drop', {
+        gain: 0.72,
+        rateMin: 0.92,
+        rateMax: 1.08,
+        priority: false,
+      })
+    ) {
+      return;
+    }
     if (!this.canPlay(false)) return;
     const ctx = this.ctx!;
     const t = ctx.currentTime;
@@ -285,7 +358,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
     osc.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.055);
   }
 
@@ -296,11 +369,10 @@ export class SoundEngine {
     const nowMs = performance.now();
     if (nowMs - this.lastClinkMs < CONFIG.AUDIO.CLINK_COOLDOWN_MS) return;
 
-    const extBuf = this.assetManager.getBuffer('se_coin_hit');
-    if (extBuf) {
+    if (this.assetManager.getAsset('se_coin_hit')) {
       this.lastClinkMs = nowMs;
       this.playExternalSe('se_coin_hit', {
-        gain: 0.44,
+        gain: 0.46,
         rateMin: 0.92,
         rateMax: 1.08,
         priority: false,
@@ -326,7 +398,7 @@ export class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
 
       osc.connect(gain);
-      gain.connect(this.seCompressor!);
+      gain.connect(this.seGain!);
       this.trackVoice(osc, t, 0.05);
     }
   }
@@ -363,7 +435,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
 
     osc.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.15);
   }
 
@@ -388,7 +460,7 @@ export class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
 
       osc.connect(gain);
-      gain.connect(this.seCompressor!);
+      gain.connect(this.seGain!);
       this.trackVoice(osc, start, 0.12);
     });
   }
@@ -412,7 +484,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
 
     osc.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.025);
   }
 
@@ -436,7 +508,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
 
     osc.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.09);
   }
 
@@ -465,7 +537,7 @@ export class SoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.6);
   }
 
@@ -478,7 +550,6 @@ export class SoundEngine {
     const ctx = this.ctx!;
     const t = ctx.currentTime;
 
-    // 1. プチュン（高域ノイズの一瞬遮断）
     if (this.noiseBuffer) {
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
@@ -491,11 +562,10 @@ export class SoundEngine {
 
       noise.connect(hp);
       hp.connect(nGain);
-      nGain.connect(this.seCompressor!);
+      nGain.connect(this.seGain!);
       this.trackVoice(noise, t, 0.05);
     }
 
-    // 2. 重低音サブベースドロップ
     const sub = ctx.createOscillator();
     const subGain = ctx.createGain();
     sub.type = 'sine';
@@ -506,7 +576,7 @@ export class SoundEngine {
     subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
 
     sub.connect(subGain);
-    subGain.connect(this.seCompressor!);
+    subGain.connect(this.seGain!);
     this.trackVoice(sub, t, 0.6);
   }
 
@@ -542,7 +612,7 @@ export class SoundEngine {
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.seCompressor!);
+      gain.connect(this.seGain!);
       this.trackVoice(osc, start, duration + 0.02);
     });
   }
@@ -565,7 +635,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
 
     osc.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.035);
   }
 
@@ -589,19 +659,21 @@ export class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
 
       osc.connect(gain);
-      gain.connect(this.seCompressor!);
+      gain.connect(this.seGain!);
       this.trackVoice(osc, start, 0.24);
     });
   }
 
   /**
-   * AudioContext・外部 BGM ソース・シンセを破棄する
+   * AudioContext・外部 BGM ソース・タイマー・シンセを破棄する
    */
   public dispose(): void {
+    this.clearLoopTimer();
     if (this.synthPauseTimerId !== null) {
       window.clearTimeout(this.synthPauseTimerId);
       this.synthPauseTimerId = null;
     }
+    this.externalBgmSessionId += 1;
     this.stopExternalBgm(0);
     this.bgmSynth?.dispose();
     this.bgmSynth = null;
@@ -612,58 +684,51 @@ export class SoundEngine {
   }
 
   /**
-   * 現在の BGM シーンに応じて外部音源またはシンセを切り替えてクロスフェード再生する
+   * 現在の BGM シーンに応じて外部音源またはシンセを 1.2s クロスフェードで切り替える
    */
   private updateBgmPlayback(): void {
     if (!this.ctx || !this.bgmDuckGain) return;
 
+    const sceneFadeSec = CONFIG.AUDIO.BGM_SCENE_CROSSFADE_SEC;
     const targetKey = SCENE_TO_BGM_KEY[this.currentBgmScene];
-    const extBuffer = this.assetManager.getBuffer(targetKey);
+    const extAsset = this.assetManager.getAsset(targetKey);
 
-    if (extBuffer) {
+    if (extAsset) {
       if (this.activeExternalBgm?.key === targetKey) {
         return;
       }
 
-      this.stopExternalBgm(0.4);
+      this.clearLoopTimer();
+      this.stopExternalBgm(sceneFadeSec);
+      this.externalBgmSessionId += 1;
+      const sessionId = this.externalBgmSessionId;
 
       if (this.synthPauseTimerId !== null) {
         window.clearTimeout(this.synthPauseTimerId);
       }
       if (this.bgmSynth?.isPlaying()) {
-        this.bgmSynth.setExternalMix(0, 0.35);
+        this.bgmSynth.setExternalMix(0, sceneFadeSec * 0.85);
         this.synthPauseTimerId = window.setTimeout(() => {
           this.synthPauseTimerId = null;
           if (this.activeExternalBgm) {
             this.bgmSynth?.pause();
           }
-        }, 380);
+        }, Math.round(sceneFadeSec * 900));
       }
 
-      const t = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = extBuffer;
-      src.loop = true;
-
-      const fadeGain = this.ctx.createGain();
-      fadeGain.gain.setValueAtTime(0.0001, t);
-      fadeGain.gain.linearRampToValueAtTime(1.0, t + 0.4);
-
-      src.connect(fadeGain);
-      fadeGain.connect(this.bgmDuckGain);
-      src.start(t);
-
-      this.activeExternalBgm = { key: targetKey, source: src, gain: fadeGain };
+      this.spawnExternalBgmTrack(extAsset, sceneFadeSec, sessionId);
       this.syncDebugDataset();
       return;
     }
 
-    // 外部音源が未配置ならシンセ BGM へスムーズにフォールバック
+    // 外部音源が未配置ならシンセ BGM へ 1.2s クロスフェードでフォールバック
+    this.clearLoopTimer();
+    this.externalBgmSessionId += 1;
     if (this.synthPauseTimerId !== null) {
       window.clearTimeout(this.synthPauseTimerId);
       this.synthPauseTimerId = null;
     }
-    this.stopExternalBgm(0.35);
+    this.stopExternalBgm(sceneFadeSec);
 
     if (this.bgmSynth) {
       this.bgmSynth.setScene(this.currentBgmScene);
@@ -672,9 +737,84 @@ export class SoundEngine {
       } else {
         this.bgmSynth.resume();
       }
-      this.bgmSynth.setExternalMix(1, 0.35);
+      this.bgmSynth.setExternalMix(1, sceneFadeSec * 0.85);
     }
     this.syncDebugDataset();
+  }
+
+  /**
+   * 外部 BGM を無音トリミング位置から開始し、末尾手前で次周回へシームレス・クロスフェード接続する
+   */
+  private spawnExternalBgmTrack(
+    asset: LoadedAudioAsset,
+    fadeInSec: number,
+    sessionId: number
+  ): void {
+    if (!this.ctx || !this.bgmDuckGain) return;
+
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = asset.buffer;
+    src.loop = false;
+
+    const fadeGain = this.ctx.createGain();
+    fadeGain.gain.setValueAtTime(0.0001, t);
+    fadeGain.gain.linearRampToValueAtTime(asset.normalizeGain, t + Math.max(0.05, fadeInSec));
+
+    src.connect(fadeGain);
+    fadeGain.connect(this.bgmDuckGain);
+
+    // 先頭無音をスキップして開始し、有効終端直後に安全停止
+    src.start(t, asset.trimStartSec);
+    src.stop(t + asset.effectiveDurationSec + 0.08);
+
+    const targetLoopFade = CONFIG.AUDIO.BGM_LOOP_CROSSFADE_SEC;
+    const loopFadeSec =
+      asset.effectiveDurationSec >= 8.0
+        ? targetLoopFade
+        : Math.max(0.08, Math.min(targetLoopFade, asset.effectiveDurationSec * 0.35));
+    const loopDelaySec = Math.max(0.08, asset.effectiveDurationSec - loopFadeSec);
+
+    this.activeExternalBgm = {
+      key: asset.key as BgmAssetKey,
+      asset,
+      source: src,
+      gain: fadeGain,
+      startedAtCtxTime: t,
+      loopFadeSec,
+      loopDelaySec,
+      sessionId,
+    };
+
+    this.scheduleNextLoop(loopDelaySec, sessionId);
+  }
+
+  private scheduleNextLoop(delaySec: number, sessionId: number): void {
+    this.clearLoopTimer();
+    this.loopTimerId = window.setTimeout(() => {
+      this.loopTimerId = null;
+      const current = this.activeExternalBgm;
+      if (
+        !current ||
+        current.sessionId !== sessionId ||
+        this.backgroundSuspended ||
+        document.hidden
+      ) {
+        return;
+      }
+
+      const fade = current.loopFadeSec;
+      const asset = current.asset;
+      this.stopExternalBgm(fade);
+      this.spawnExternalBgmTrack(asset, fade, sessionId);
+    }, Math.round(delaySec * 1000));
+  }
+
+  private clearLoopTimer(): void {
+    if (this.loopTimerId !== null) {
+      window.clearTimeout(this.loopTimerId);
+      this.loopTimerId = null;
+    }
   }
 
   /**
@@ -694,7 +834,7 @@ export class SoundEngine {
       prev.gain.gain.setValueAtTime(prev.gain.gain.value, t);
       if (fadeSec > 0) {
         prev.gain.gain.linearRampToValueAtTime(0.0001, t + fadeSec);
-        prev.source.stop(t + fadeSec + 0.03);
+        prev.source.stop(t + fadeSec + 0.04);
       } else {
         prev.source.stop(t);
       }
@@ -708,16 +848,16 @@ export class SoundEngine {
       } catch {
         // ignore
       }
-    }, Math.ceil((fadeSec + 0.1) * 1000));
+    }, Math.ceil((fadeSec + 0.12) * 1000));
   }
 
   /**
-   * 外部 SE バッファが存在する場合にランダムピッチ＆ボイス制限付きで再生する
-   * @returns 外部音源パスで処理完了（発音またはボイス上限破棄）したら true、未配置なら false
+   * 外部 SE を無音トリム・自動ノーマライズ・ランダムピッチ・ボイス制限付きで再生する
+   * @returns 外部音源パスで処理完了したら true、未配置なら false
    */
   private playExternalSe(key: SeAssetKey, opts: ExternalSeOptions = {}): boolean {
-    const buffer = this.assetManager.getBuffer(key);
-    if (!buffer) return false;
+    const asset = this.assetManager.getAsset(key);
+    if (!asset) return false;
 
     const priority = opts.priority ?? false;
     if (!this.canPlay(priority)) {
@@ -731,16 +871,21 @@ export class SoundEngine {
     const rate = rateMin === rateMax ? rateMin : rateMin + Math.random() * (rateMax - rateMin);
 
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = asset.buffer;
     src.playbackRate.setValueAtTime(rate, t);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(opts.gain ?? 0.8, t);
+    const targetGain = (opts.gain ?? 0.8) * asset.normalizeGain;
+    gain.gain.setValueAtTime(targetGain, t);
 
     src.connect(gain);
-    gain.connect(this.seCompressor!);
+    gain.connect(this.seGain!);
 
-    this.trackVoice(src, t, null);
+    this.activeVoices += 1;
+    src.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    };
+    src.start(t, asset.trimStartSec, Math.max(0.02, asset.effectiveDurationSec));
     return true;
   }
 
@@ -768,7 +913,7 @@ export class SoundEngine {
   private canPlay(priority: boolean): boolean {
     if (
       !this.ctx ||
-      !this.seCompressor ||
+      !this.seGain ||
       this.muted ||
       !this.seEnabled ||
       this.ctx.state !== 'running'
@@ -782,16 +927,14 @@ export class SoundEngine {
   private trackVoice(
     node: AudioScheduledSourceNode,
     startTime: number,
-    durationSec: number | null
+    durationSec: number
   ): void {
     this.activeVoices += 1;
     node.onended = () => {
       this.activeVoices = Math.max(0, this.activeVoices - 1);
     };
     node.start(startTime);
-    if (durationSec !== null) {
-      node.stop(startTime + durationSec);
-    }
+    node.stop(startTime + durationSec);
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {

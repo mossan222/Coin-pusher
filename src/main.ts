@@ -238,6 +238,7 @@ async function bootstrap(): Promise<void> {
       controls.setInputBlocked(isOpen);
       if (isOpen) {
         hud.syncModalData(gameState);
+        hud.setAudioCredit(soundEngine.getLoadedAudioCount(), CONFIG.AUDIO.CREDIT_TEXT);
       }
     },
     onToggleDebug: () => {
@@ -299,6 +300,10 @@ async function bootstrap(): Promise<void> {
 
   hud.setDebugMode(debugMode);
   hud.setAudioUiState(getAudioUiPayload());
+  hud.setAudioCredit(soundEngine.getLoadedAudioCount(), CONFIG.AUDIO.CREDIT_TEXT);
+  soundEngine.setAssetsUpdatedHandler(() => {
+    hud.setAudioCredit(soundEngine.getLoadedAudioCount(), CONFIG.AUDIO.CREDIT_TEXT);
+  });
   hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
   hud.setQualityUiState(settings.quality);
   sceneManager.lighting.setFeverActive(gameState.feverMode);

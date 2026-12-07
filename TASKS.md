@@ -176,3 +176,17 @@
 - [x] [AI] Service Worker・`ver 1.0.1` バージョン更新および空状態／1ファイル配置切替テスト
   - 対象ファイル: `package.json`, `public/sw.js`, `TASKS.md`
   - 完了条件: `typecheck` / `build` がエラーゼロで通り、空状態でエラーゼロ・テスト `.mp3` 配置で該当音のみ切り替わることが確認できる。
+
+---
+
+## v1.0.2 — AI 生成 MP3 向け自動補正・シームレスループ・SW 更新整合性
+
+- [x] [AI] PCM 波形解析による先頭／末尾無音自動トリミング・簡易ノーマライズ係数算出実装
+  - 対象ファイル: `src/audio/AudioAssetManager.ts`, `src/core/Config.ts`
+  - 完了条件: 振幅しきい値 `0.015` で先頭／末尾無音を自動トリミングし、BGM（RMS基準）・SE（ピーク基準）のゲイン補正値を算出できる。
+- [x] [AI] BGM シームレス・クロスフェードループ、1.2秒シーン遷移、マスター `DynamicsCompressorNode` 統合
+  - 対象ファイル: `src/audio/SoundEngine.ts`
+  - 完了条件: 有効終端の約2.8秒前から次ループへ重なり遷移し、バックグラウンド停止復帰時のタイマー補正とコイン SE 3種（drop/hit/win）のランダムピッチが機能する。
+- [x] [AI] 設定モーダル下部クレジットフッター・SW `/audio/` Network First 化・`ver 1.0.2` 更新＆検証
+  - 対象ファイル: `src/ui/HudOverlay.ts`, `src/main.ts`, `public/sw.js`, `public/audio/README.txt`, `package.json`, `TASKS.md`
+  - 完了条件: 音源未使用時はフッター非表示・適用時は控えめ表示となり、テスト MP3 配置時／空状態ともにエラーゼロで `typecheck`・`build`・実機確認を通過する。
