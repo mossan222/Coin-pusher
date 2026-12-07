@@ -59,25 +59,25 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.96;
     container.appendChild(this.renderer.domElement);
 
-    // プロシージャル IBL（金属メダル・筐体フレームの自然な環境反射）
+    // プロシージャル IBL（金属メダル・筐体フレームの自然な環境反射、白飛び防止のため抑えめ）
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.78;
+    this.scene.environmentIntensity = 0.42;
     roomEnv.dispose();
     pmrem.dispose();
 
     this.cameraDirector = new CameraDirector(width, height);
     this.assets = preloadedAssets ?? new AssetRegistry();
 
-    const hemi = new THREE.HemisphereLight(0xeef4ff, 0x242c47, 1.25);
+    const hemi = new THREE.HemisphereLight(0xeef4ff, 0x1a2238, 0.45);
     this.scene.add(hemi);
 
-    const mainDir = new THREE.DirectionalLight(0xfff5e4, 2.3);
+    const mainDir = new THREE.DirectionalLight(0xfff5e4, 1.30);
     mainDir.position.set(2.5, 6.5, 4.2);
     mainDir.castShadow = true;
     mainDir.shadow.mapSize.set(1024, 1024);
@@ -90,11 +90,11 @@ export class SceneManager {
     mainDir.shadow.bias = -0.0005;
     this.scene.add(mainDir);
 
-    const rimDir = new THREE.DirectionalLight(0x4cc9f0, 1.0);
+    const rimDir = new THREE.DirectionalLight(0x4cc9f0, 0.45);
     rimDir.position.set(-3.5, 3.0, -2.5);
     this.scene.add(rimDir);
 
-    const slotSpot = new THREE.SpotLight(0xffffff, 0.4, 12, Math.PI / 4, 0.5, 1.0);
+    const slotSpot = new THREE.SpotLight(0xffffff, 0.20, 12, Math.PI / 4, 0.5, 1.0);
     slotSpot.position.set(0, 4.4, 1.6);
     slotSpot.target.position.set(0, 3.16, CONFIG.CABINET.BACK_WALL_Z);
     this.scene.add(slotSpot);
@@ -135,9 +135,9 @@ export class SceneManager {
     this.composer.addPass(new RenderPass(this.scene, this.cameraDirector.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.50,
+      0.32,
       0.38,
-      1.05
+      1.12
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -147,15 +147,16 @@ export class SceneManager {
       cabinet,
       this.pusherMesh,
       this.slotUnit.group,
-      this.rouletteUnit.group,
     ]);
     this.lighting = new LightingController({
+      scene: this.scene,
       hemi,
       mainDir,
       rimDir,
       slotSpot,
       ledMaterials,
       chuckerLed: this.chucker.ledMaterial,
+      rouletteLedRing: this.rouletteUnit.ledRingMaterial,
       bloomPass: this.bloomPass,
     });
 

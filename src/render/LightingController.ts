@@ -1,20 +1,28 @@
 import * as THREE from 'three';
 import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
-export type LightingPreset = 'NORMAL' | 'REACH' | 'BLACKOUT' | 'FEVER' | 'JACKPOT';
+export type LightingPreset =
+  | 'NORMAL'
+  | 'REACH'
+  | 'BLACKOUT'
+  | 'FEVER'
+  | 'JACKPOT'
+  | 'ROULETTE';
 
 export interface SceneLights {
+  readonly scene: THREE.Scene;
   readonly hemi: THREE.HemisphereLight;
   readonly mainDir: THREE.DirectionalLight;
   readonly rimDir: THREE.DirectionalLight;
   readonly slotSpot: THREE.SpotLight;
   readonly ledMaterials: readonly THREE.MeshStandardMaterial[];
   readonly chuckerLed: THREE.MeshStandardMaterial;
+  readonly rouletteLedRing: THREE.MeshStandardMaterial;
   readonly bloomPass: UnrealBloomPass;
 }
 
 /**
- * ゲーム状態（通常・リーチ減光・ブラックアウト・確変・レインボー大当たり）に応じた照明＆LED制御クラス
+ * ゲーム状態に応じた照明・IBL・LED・ブルーム制御クラス（白飛び抑制チューニング済み）
  */
 export class LightingController {
   private readonly lights: SceneLights;
@@ -65,7 +73,7 @@ export class LightingController {
   }
 
   /**
-   * 毎フレームのライト・LED・ブルームアニメーションを更新する
+   * 毎フレームのライト・IBL・LED・ブルームアニメーションを更新する
    */
   public update(dtSeconds: number): void {
     this.elapsedSec += dtSeconds;
@@ -85,97 +93,128 @@ export class LightingController {
 
     switch (this.preset) {
       case 'BLACKOUT': {
+        this.lights.scene.environmentIntensity = 0.02;
         this.lights.hemi.intensity = 0;
         this.lights.mainDir.intensity = 0;
         this.lights.rimDir.intensity = 0;
         this.lights.slotSpot.intensity = 0;
-        this.lights.bloomPass.strength = 0.2;
+        this.lights.bloomPass.strength = 0.15;
         for (const mat of this.lights.ledMaterials) {
           mat.emissiveIntensity = 0;
         }
+        this.lights.rouletteLedRing.emissiveIntensity = 0;
         this.lights.chuckerLed.emissiveIntensity = 0;
         break;
       }
 
+      case 'ROULETTE': {
+        // JPルーレット注視時は盤面の文字・12ポケットの視認性を最優先保護
+        this.lights.scene.environmentIntensity = 0.32;
+        this.lights.hemi.intensity = 0.52;
+        this.lights.mainDir.intensity = 0.72;
+        this.lights.rimDir.intensity = 0.28;
+        this.lights.slotSpot.intensity = 0;
+        this.lights.bloomPass.strength = 0.22;
+
+        this.lights.ledMaterials.forEach((mat) => {
+          mat.emissive.setHex(0xf59e0b);
+          mat.color.setHex(0xf59e0b);
+          mat.emissiveIntensity = 1.15;
+        });
+        this.lights.rouletteLedRing.emissive.setHex(0xf59e0b);
+        this.lights.rouletteLedRing.color.setHex(0xf59e0b);
+        this.lights.rouletteLedRing.emissiveIntensity = 1.05;
+        break;
+      }
+
       case 'REACH': {
-        this.lights.hemi.intensity = 0.38;
-        this.lights.mainDir.intensity = 0.65;
-        this.lights.rimDir.intensity = 0.45;
-        this.lights.slotSpot.intensity = 3.2;
+        this.lights.scene.environmentIntensity = 0.16;
+        this.lights.hemi.intensity = 0.22;
+        this.lights.mainDir.intensity = 0.50;
+        this.lights.rimDir.intensity = 0.30;
+        this.lights.slotSpot.intensity = 0.85;
         this.lights.rimDir.color.setHex(0x60a5fa);
-        this.lights.bloomPass.strength = 0.72;
+        this.lights.bloomPass.strength = 0.38;
 
         const blink = 0.5 + 0.5 * Math.sin(t * 18.0);
-        const intensity = 0.95 + blink * 1.1;
+        const intensity = 1.30 + blink * 0.55;
         this.lights.ledMaterials.forEach((mat, idx) => {
-          if (idx % 2 === 0) {
-            mat.emissive.setHex(0x38bdf8);
-          } else {
-            mat.emissive.setHex(0xe0f2fe);
-          }
+          mat.emissive.setHex(idx % 2 === 0 ? 0x38bdf8 : 0xe0f2fe);
+          mat.color.copy(mat.emissive);
           mat.emissiveIntensity = intensity;
         });
+        this.lights.rouletteLedRing.emissive.setHex(0x38bdf8);
+        this.lights.rouletteLedRing.emissiveIntensity = 0.95;
         break;
       }
 
       case 'JACKPOT': {
-        const flash = 0.5 + 0.5 * Math.sin(t * 24.0);
-        this.lights.hemi.intensity = 1.35 + flash * 0.45;
-        this.lights.mainDir.intensity = 2.4 + flash * 0.6;
-        this.lights.rimDir.intensity = 2.2;
-        this.lights.slotSpot.intensity = 2.5;
-        this.lights.bloomPass.strength = 0.95 + flash * 0.25;
+        const flash = 0.5 + 0.5 * Math.sin(t * 20.0);
+        this.lights.scene.environmentIntensity = 0.45;
+        this.lights.hemi.intensity = 0.50;
+        this.lights.mainDir.intensity = 1.35;
+        this.lights.rimDir.intensity = 0.85;
+        this.lights.slotSpot.intensity = 0.42;
+        // 演出ピーク時でも bloom strength 最大 0.55 に抑制
+        this.lights.bloomPass.strength = 0.48 + flash * 0.07;
 
-        const baseHue = (t * 1.4) % 1.0;
-        this.tmpColor.setHSL(baseHue, 1.0, 0.55);
+        const baseHue = (t * 1.3) % 1.0;
+        this.tmpColor.setHSL(baseHue, 1.0, 0.52);
         this.lights.rimDir.color.copy(this.tmpColor);
 
         this.lights.ledMaterials.forEach((mat, idx) => {
           const hue = (baseHue + idx * 0.14) % 1.0;
-          mat.emissive.setHSL(hue, 1.0, 0.55);
+          mat.emissive.setHSL(hue, 1.0, 0.52);
           mat.color.copy(mat.emissive);
-          mat.emissiveIntensity = 1.9 + flash * 1.0;
+          mat.emissiveIntensity = 1.90 + flash * 0.55;
         });
+        this.lights.rouletteLedRing.emissive.setHSL(baseHue, 1.0, 0.52);
+        this.lights.rouletteLedRing.color.copy(this.lights.rouletteLedRing.emissive);
+        this.lights.rouletteLedRing.emissiveIntensity = 1.35;
         break;
       }
 
       case 'FEVER': {
         const chase = 0.5 + 0.5 * Math.sin(t * 10.0);
-        this.lights.hemi.intensity = 1.18;
-        this.lights.mainDir.intensity = 2.15;
-        this.lights.rimDir.intensity = 1.65;
+        this.lights.scene.environmentIntensity = 0.40;
+        this.lights.hemi.intensity = 0.42;
+        this.lights.mainDir.intensity = 1.20;
+        this.lights.rimDir.intensity = 0.70;
         this.lights.rimDir.color.setHex(0xff2a85);
-        this.lights.slotSpot.intensity = 1.4;
-        this.lights.bloomPass.strength = 0.78;
+        this.lights.slotSpot.intensity = 0.35;
+        this.lights.bloomPass.strength = 0.44;
 
         this.lights.ledMaterials.forEach((mat, idx) => {
           const phase = 0.5 + 0.5 * Math.sin(t * 9.0 + idx * 1.1);
-          if (phase > 0.5) {
-            mat.emissive.setHex(0xff2a85);
-          } else {
-            mat.emissive.setHex(0xffb703);
-          }
+          mat.emissive.setHex(phase > 0.5 ? 0xff2a85 : 0xffb703);
           mat.color.copy(mat.emissive);
-          mat.emissiveIntensity = 1.35 + chase * 0.75;
+          mat.emissiveIntensity = 1.50 + chase * 0.60;
         });
+        this.lights.rouletteLedRing.emissive.setHex(0xff2a85);
+        this.lights.rouletteLedRing.color.setHex(0xff2a85);
+        this.lights.rouletteLedRing.emissiveIntensity = 1.0;
         break;
       }
 
       case 'NORMAL':
       default: {
         const breath = 0.5 + 0.5 * Math.sin(t * 2.2);
-        this.lights.hemi.intensity = 1.25;
-        this.lights.mainDir.intensity = 2.3;
-        this.lights.rimDir.intensity = 1.0;
+        this.lights.scene.environmentIntensity = 0.42;
+        this.lights.hemi.intensity = 0.45;
+        this.lights.mainDir.intensity = 1.30;
+        this.lights.rimDir.intensity = 0.45;
         this.lights.rimDir.color.setHex(0x4cc9f0);
-        this.lights.slotSpot.intensity = 0.4;
-        this.lights.bloomPass.strength = 0.52;
+        this.lights.slotSpot.intensity = 0.20;
+        this.lights.bloomPass.strength = 0.32;
 
         this.lights.ledMaterials.forEach((mat) => {
           mat.emissive.setHex(0x00d9ff);
           mat.color.setHex(0x00d9ff);
-          mat.emissiveIntensity = 1.12 + breath * 0.25;
+          mat.emissiveIntensity = 1.25 + breath * 0.20;
         });
+        this.lights.rouletteLedRing.emissive.setHex(0xf59e0b);
+        this.lights.rouletteLedRing.color.setHex(0xf59e0b);
+        this.lights.rouletteLedRing.emissiveIntensity = 0.85;
         break;
       }
     }
@@ -185,10 +224,10 @@ export class LightingController {
       if (this.chuckerFlashTimer > 0) {
         const ratio = this.chuckerFlashTimer / 0.25;
         this.lights.chuckerLed.emissive.setHex(0xffea70);
-        this.lights.chuckerLed.emissiveIntensity = 1.4 + ratio * 2.2;
+        this.lights.chuckerLed.emissiveIntensity = 1.35 + ratio * 1.05;
       } else if (this.preset !== 'JACKPOT') {
         this.lights.chuckerLed.emissive.setHex(this.feverActive ? 0xff4d6d : 0x00f5d4);
-        this.lights.chuckerLed.emissiveIntensity = 1.45;
+        this.lights.chuckerLed.emissiveIntensity = 1.35;
       }
     }
   }

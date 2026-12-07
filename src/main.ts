@@ -333,7 +333,7 @@ async function bootstrap(): Promise<void> {
 
   eventBus.on('jp:start', () => {
     sceneManager.cameraDirector.setMode('ROULETTE');
-    sceneManager.lighting.setPreset('REACH');
+    sceneManager.lighting.setPreset('ROULETTE');
     hud.showBanner('JACKPOT CHANCE!!', 'seven', 2.2);
   });
 

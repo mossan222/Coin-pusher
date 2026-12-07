@@ -194,6 +194,13 @@ export class AssetRegistry {
           geo.applyMatrix4(mesh.matrixWorld);
         }
         const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          mat.color.setHex(0xdca226);
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+          mat.metalness = 0.85;
+          mat.roughness = 0.30;
+        }
         return { geometry: geo, material: mat };
       }
     }
@@ -205,11 +212,11 @@ export class AssetRegistry {
       24
     );
     const material = new THREE.MeshStandardMaterial({
-      color: 0xffcf48,
-      metalness: 0.72,
-      roughness: 0.26,
-      emissive: 0x2b1d00,
-      emissiveIntensity: 0.18,
+      color: 0xdca226,
+      metalness: 0.85,
+      roughness: 0.30,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
     });
     return { geometry, material };
   }
@@ -221,6 +228,16 @@ export class AssetRegistry {
     const loaded = this.cloneModelScene('cabinet_body');
     if (loaded) {
       loaded.name = 'CabinetGLB';
+      const frontGlass = loaded.getObjectByName('Cabinet_FrontGlass');
+      if (
+        frontGlass instanceof THREE.Mesh &&
+        frontGlass.material instanceof THREE.MeshStandardMaterial
+      ) {
+        frontGlass.material.transparent = true;
+        frontGlass.material.opacity = 0.08;
+        frontGlass.material.roughness = 0.25;
+        frontGlass.material.depthWrite = false;
+      }
       return loaded;
     }
 
@@ -490,9 +507,9 @@ export class AssetRegistry {
       map: reelTexture,
       emissiveMap: reelTexture,
       emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 0.55,
-      roughness: 0.35,
-      metalness: 0.1,
+      emissiveIntensity: 0.22,
+      roughness: 0.58,
+      metalness: 0.05,
     });
 
     const loaded = this.cloneModelScene('slot_unit');
@@ -683,6 +700,30 @@ export class AssetRegistry {
     const loaded = this.cloneModelScene('field_ball');
     if (loaded) {
       loaded.name = 'FieldBallGLB';
+      const outer = loaded.getObjectByName('Ball_Outer');
+      if (outer instanceof THREE.Mesh && outer.material instanceof THREE.MeshStandardMaterial) {
+        outer.material.color.setHex(0x0284c7);
+        outer.material.emissive.setHex(0x0369a1);
+        outer.material.emissiveIntensity = 0.08;
+        outer.material.transparent = true;
+        outer.material.opacity = 0.60;
+        outer.material.roughness = 0.14;
+        outer.material.metalness = 0.18;
+      }
+      const core = loaded.getObjectByName('Ball_Core');
+      if (core instanceof THREE.Mesh && core.material instanceof THREE.MeshStandardMaterial) {
+        core.material.color.setHex(0xf59e0b);
+        core.material.emissive.setHex(0xd97706);
+        core.material.emissiveIntensity = 0.45;
+      }
+      const band = loaded.getObjectByName('Ball_Band');
+      if (band instanceof THREE.Mesh && band.material instanceof THREE.MeshStandardMaterial) {
+        band.material.color.setHex(0xdca226);
+        band.material.emissive.setHex(0x000000);
+        band.material.emissiveIntensity = 0;
+        band.material.metalness = 0.88;
+        band.material.roughness = 0.26;
+      }
       return loaded;
     }
 
@@ -692,13 +733,13 @@ export class AssetRegistry {
     const outer = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.BALL.RADIUS, 24, 18),
       new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: new THREE.Color(0x0284c7),
-        emissiveIntensity: 0.55,
-        roughness: 0.15,
-        metalness: 0.25,
+        color: 0x0284c7,
+        emissive: new THREE.Color(0x0369a1),
+        emissiveIntensity: 0.08,
+        roughness: 0.14,
+        metalness: 0.18,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.60,
       })
     );
     outer.castShadow = true;
@@ -707,10 +748,10 @@ export class AssetRegistry {
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.BALL.RADIUS * 0.54, 16, 12),
       new THREE.MeshStandardMaterial({
-        color: 0xfde047,
-        emissive: new THREE.Color(0xf59e0b),
-        emissiveIntensity: 1.5,
-        roughness: 0.2,
+        color: 0xf59e0b,
+        emissive: new THREE.Color(0xd97706),
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
       })
     );
     group.add(core);
@@ -786,23 +827,35 @@ export class AssetRegistry {
 
       const rotor = loaded.getObjectByName('Roulette_Rotor');
       const pin = loaded.getObjectByName('Roulette_Pin');
+      const ledRingObj = loaded.getObjectByName('LED_Roulette_Ring');
+      if (ledRingObj) {
+        ledRingObj.scale.set(0.985, 0.985, 0.68);
+      }
+      if (pin) {
+        pin.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+            obj.material.emissiveIntensity = 0.75;
+          }
+        });
+      }
       const ledRingMat =
         this.findFirstLedMaterial(loaded, 'LED_Roulette_Ring') ??
         new THREE.MeshStandardMaterial({
           color: 0xf59e0b,
           emissive: new THREE.Color(0xf59e0b),
-          emissiveIntensity: 1.45,
+          emissiveIntensity: 0.85,
         });
 
       if (rotor && pin) {
-        // 12ポケットの絵柄円盤とプログラム角度を100%一致させるため盤面テクスチャを貼付
+        // 12ポケットの絵柄円盤とプログラム角度を100%一致させるため盤面テクスチャを貼付（自発光抑えめ）
         const existingFace = rotor.getObjectByName('Roulette_Face');
         const faceMat = new THREE.MeshStandardMaterial({
           map: faceTex,
           emissiveMap: faceTex,
           emissive: new THREE.Color(0xffffff),
-          emissiveIntensity: 0.42,
-          roughness: 0.35,
+          emissiveIntensity: 0.16,
+          roughness: 0.70,
+          metalness: 0.0,
         });
         if (existingFace instanceof THREE.Mesh) {
           existingFace.geometry.dispose();
@@ -827,10 +880,10 @@ export class AssetRegistry {
     const ledRingMaterial = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: new THREE.Color(0xf59e0b),
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 0.85,
       roughness: 0.2,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.06, 0.055, 14, 48), ledRingMaterial);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.05, 0.036, 14, 48), ledRingMaterial);
     ring.name = 'LED_Roulette_Ring';
     group.add(ring);
 
@@ -851,8 +904,9 @@ export class AssetRegistry {
         map: faceTex,
         emissiveMap: faceTex,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.42,
-        roughness: 0.35,
+        emissiveIntensity: 0.16,
+        roughness: 0.70,
+        metalness: 0.0,
       })
     );
     face.position.z = 0.01;
