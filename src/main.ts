@@ -115,9 +115,10 @@ async function bootstrap(): Promise<void> {
 
   let controls: TouchControls;
   let debugMode = false;
+  let jpBgmActive = false;
 
   const syncBgmScene = (): void => {
-    if (jackpotSystem.isRouletteActive() || avalancheCamTimerSec > 0) {
+    if (jpBgmActive) {
       soundEngine.setBgmScene('jackpot');
     } else if (gameState.feverMode) {
       soundEngine.setBgmScene('fever');
@@ -221,6 +222,8 @@ async function bootstrap(): Promise<void> {
       const fresh = saveManager.resetAll();
       saveManager.applyToGameState(fresh, gameState);
       Object.assign(settings, fresh.settings);
+      jpBgmActive = false;
+      soundEngine.setBgmDuckLevel(1.0);
       applyAudioSettingsToEngine();
       syncBgmScene();
       controls.setAutoSwing(settings.autoSwing);
@@ -324,7 +327,7 @@ async function bootstrap(): Promise<void> {
       soundEngine.playBlackout();
     },
     onPayout: (amount, isAvalanche) => {
-      soundEngine.setBgmDucked(false);
+      soundEngine.setBgmDuckLevel(1.0);
       sceneManager.lighting.setFeverActive(gameState.feverMode);
       sceneManager.lighting.setPreset('JACKPOT', isAvalanche ? 3.8 : 2.6);
       sceneManager.victoryParticles.burst(isAvalanche ? 110 : 60, isAvalanche);
@@ -338,10 +341,12 @@ async function bootstrap(): Promise<void> {
       gameState.pendingPayout = payoutRemaining;
 
       if (isAvalanche) {
+        jpBgmActive = true;
         sceneManager.cameraDirector.setMode('AVALANCHE');
         sceneManager.cameraDirector.triggerShake(0.14, 0.5);
         avalancheCamTimerSec = 3.8;
       } else {
+        jpBgmActive = false;
         sceneManager.cameraDirector.setMode('PLAY');
       }
       syncBgmScene();
@@ -442,8 +447,8 @@ async function bootstrap(): Promise<void> {
   eventBus.on('jp:start', () => {
     sceneManager.cameraDirector.setMode('ROULETTE');
     sceneManager.lighting.setPreset('ROULETTE');
-    soundEngine.setBgmDucked(false);
-    syncBgmScene();
+    // ルーレット回転中は直前 BGM を維持し、ピン弾き音が聴きやすいようわずかに絞る
+    soundEngine.setBgmDuckLevel(0.65);
     hud.showBanner('ジャックポットチャンス！', 'seven', 2.2);
   });
 
@@ -505,8 +510,16 @@ async function bootstrap(): Promise<void> {
         if (gameState.phase === 'JP_PAYOUT') {
           gameState.setPhase('PLAYING');
         }
-        syncBgmScene();
       }
+    }
+    if (
+      jpBgmActive &&
+      payoutRemaining <= 0 &&
+      avalancheCamTimerSec <= 0 &&
+      !jackpotSystem.isRouletteActive()
+    ) {
+      jpBgmActive = false;
+      syncBgmScene();
     }
     sceneManager.cameraDirector.update(dtSec);
 

@@ -59,9 +59,9 @@ export class SoundEngine {
 
   private muted = false;
   private bgmEnabled = true;
-  private bgmVolume = 0.45;
+  private bgmVolume: number = CONFIG.AUDIO.DEFAULT_BGM_VOLUME;
   private seEnabled = true;
-  private seVolume = 0.75;
+  private seVolume: number = CONFIG.AUDIO.DEFAULT_SE_VOLUME;
   private currentBgmScene: BgmScene = 'normal';
   private unlocked = false;
   private backgroundSuspended = false;
@@ -264,15 +264,22 @@ export class SoundEngine {
   }
 
   /**
-   * ブラックアウト演出中の BGM 一時ダッキングを設定する（外部・シンセ共通）
+   * BGM のダッキング倍率（0.0 〜 1.0）を設定する（ブラックアウト中・ルーレット中のピン弾き音確保用）
    */
-  public setBgmDucked(ducked: boolean): void {
+  public setBgmDuckLevel(level: number): void {
+    const clamped = Math.max(0, Math.min(1, level));
     if (this.ctx && this.bgmDuckGain) {
       const t = this.ctx.currentTime;
       this.bgmDuckGain.gain.cancelScheduledValues(t);
-      this.bgmDuckGain.gain.setTargetAtTime(ducked ? 0.06 : 1.0, t, 0.04);
+      this.bgmDuckGain.gain.setTargetAtTime(clamped, t, 0.05);
     }
-    this.bgmSynth?.setDucked(ducked);
+  }
+
+  /**
+   * ブラックアウト演出中の BGM 一時ダッキングを設定する（外部・シンセ共通）
+   */
+  public setBgmDucked(ducked: boolean): void {
+    this.setBgmDuckLevel(ducked ? 0.06 : 1.0);
   }
 
   /**

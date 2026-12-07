@@ -186,7 +186,7 @@ export class HudOverlay {
             <div style="font-size:12px; font-weight:700; color:#94a3b8;">サウンド</div>
             <div style="display:flex; align-items:center; gap:10px;">
               <button data-hud="bgm-mute" type="button" class="cp-nowrap" style="min-width:104px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); border-radius:8px; color:#f8fafc; font-size:12px; padding:5px 10px; cursor:pointer;">🎵 BGM：ON</button>
-              <input data-hud="bgm-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="BGM 音量調整" style="flex:1; accent-color:#38bdf8; cursor:pointer;" />
+              <input data-hud="bgm-slider" type="range" min="0" max="1" step="0.05" value="${CONFIG.AUDIO.DEFAULT_BGM_VOLUME}" aria-label="BGM 音量調整" style="flex:1; accent-color:#38bdf8; cursor:pointer;" />
             </div>
             <div style="display:flex; align-items:center; gap:10px;">
               <button data-hud="se-mute" type="button" class="cp-nowrap" style="min-width:104px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); border-radius:8px; color:#f8fafc; font-size:12px; padding:5px 10px; cursor:pointer;">🔊 SE：ON</button>

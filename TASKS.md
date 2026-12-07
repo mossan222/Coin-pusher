@@ -198,3 +198,14 @@
 - [x] [AI] 90年代メダルポーカー筐体風レトロ FM／電子オルガン調ファンファーレ（約 5.5 秒・C メジャー・約 140 BPM）の実装と `SoundEngine` 統合
   - 対象ファイル: `src/audio/RetroFanfareSynth.ts`, `src/audio/SoundEngine.ts`, `package.json`, `public/sw.js`, `TASKS.md`
   - 完了条件: `se_fanfare.mp3` 未配置時は上昇アルペジオ・メジャー和音リズム・トレモロ＆ビブラート付きフィニッシュ和音の約 5.5 秒ファンファーレが鳴り、配置時は外部音源が優先される。
+
+---
+
+## v1.0.4 — BGM 切替タイミング調整＆デフォルト音量引き上げ
+
+- [x] [AI] ルーレット回転中は直前 BGM を維持し、停止・JP 当選確定時のみ `bgm_jp` へ切り替え＆払い出し終了後に戻す制御実装
+  - 対象ファイル: `src/main.ts`, `src/audio/SoundEngine.ts`
+  - 完了条件: 回転中は直前 BGM（軽めダッキング）を維持し、JP 当選確定時のみ `'jackpot'` へ切り替わり、非 JP 当選時は通常／確変 BGM を継続し、JP 払い出し完了後に元の BGM へ復帰する。
+- [x] [AI] BGM デフォルト音量を `0.65`（65%）へ引き上げ（旧デフォルト保存値の自動移行含む）および `ver 1.0.4` 更新
+  - 対象ファイル: `src/core/Config.ts`, `src/storage/SaveManager.ts`, `src/audio/SoundEngine.ts`, `src/ui/HudOverlay.ts`, `package.json`, `public/sw.js`, `TASKS.md`
+  - 完了条件: 新規起動・旧デフォルト環境ともに BGM 音量が `0.65` で初期化され、音割れなく `typecheck`・`build`・実機確認を通過する。

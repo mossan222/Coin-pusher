@@ -3,12 +3,14 @@ import type { GameState, JpHistoryRecord, QualityPreset } from '../core/GameStat
 
 const SAVE_STORAGE_KEY = 'coin_pusher_save_v1';
 const SAVE_SCHEMA_VERSION = 1;
+const BGM_DEFAULT_MIGRATION_VERSION = 2;
 
 export interface PersistedSettings {
   soundEnabled: boolean;
   volume: number;
   bgmEnabled: boolean;
   bgmVolume: number;
+  bgmDefaultVersion?: number;
   seEnabled: boolean;
   seVolume: number;
   quality: QualityPreset;
@@ -61,11 +63,12 @@ export class SaveManager {
       jpHistory: [],
       settings: {
         soundEnabled: true,
-        volume: 0.75,
+        volume: CONFIG.AUDIO.DEFAULT_SE_VOLUME,
         bgmEnabled: true,
-        bgmVolume: 0.45,
+        bgmVolume: CONFIG.AUDIO.DEFAULT_BGM_VOLUME,
+        bgmDefaultVersion: BGM_DEFAULT_MIGRATION_VERSION,
         seEnabled: true,
-        seVolume: 0.75,
+        seVolume: CONFIG.AUDIO.DEFAULT_SE_VOLUME,
         quality: 'auto',
         autoSwing: false,
         autoDrop: false,
@@ -109,6 +112,17 @@ export class SaveManager {
             .slice(0, 20)
         : [];
 
+      const rawBgmVol = Math.min(
+        1,
+        Math.max(0, num(parsed.settings?.bgmVolume, CONFIG.AUDIO.DEFAULT_BGM_VOLUME))
+      );
+      // 旧デフォルト値 (0.45) のまま保存されていた場合は新デフォルト (0.65) へ引き上げ
+      const migratedBgmVol =
+        parsed.settings?.bgmDefaultVersion !== BGM_DEFAULT_MIGRATION_VERSION &&
+        Math.abs(rawBgmVol - 0.45) < 0.001
+          ? CONFIG.AUDIO.DEFAULT_BGM_VOLUME
+          : rawBgmVol;
+
       return {
         version: SAVE_SCHEMA_VERSION,
         credits: Math.floor(num(parsed.credits, fallback.credits)),
@@ -135,19 +149,29 @@ export class SaveManager {
             typeof parsed.settings?.soundEnabled === 'boolean'
               ? parsed.settings.soundEnabled
               : true,
-          volume: Math.min(1, Math.max(0, num(parsed.settings?.volume, 0.75))),
+          volume: Math.min(
+            1,
+            Math.max(0, num(parsed.settings?.volume, CONFIG.AUDIO.DEFAULT_SE_VOLUME))
+          ),
           bgmEnabled:
             typeof parsed.settings?.bgmEnabled === 'boolean'
               ? parsed.settings.bgmEnabled
               : true,
-          bgmVolume: Math.min(1, Math.max(0, num(parsed.settings?.bgmVolume, 0.45))),
+          bgmVolume: migratedBgmVol,
+          bgmDefaultVersion: BGM_DEFAULT_MIGRATION_VERSION,
           seEnabled:
             typeof parsed.settings?.seEnabled === 'boolean'
               ? parsed.settings.seEnabled
               : true,
           seVolume: Math.min(
             1,
-            Math.max(0, num(parsed.settings?.seVolume, num(parsed.settings?.volume, 0.75)))
+            Math.max(
+              0,
+              num(
+                parsed.settings?.seVolume,
+                num(parsed.settings?.volume, CONFIG.AUDIO.DEFAULT_SE_VOLUME)
+              )
+            )
           ),
           quality,
           autoSwing: Boolean(parsed.settings?.autoSwing),
