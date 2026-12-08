@@ -11,6 +11,7 @@ import { GameState, type FreeModeSnapshot, type QualityPreset } from './core/Gam
 import { HapticsManager } from './core/HapticsManager.ts';
 import { ChallengeManager, type ChallengeEndReason } from './game/ChallengeManager.ts';
 import { ComboTracker } from './game/ComboTracker.ts';
+import { FirstPersonArmsController } from './game/FirstPersonArmsController.ts';
 import { JackpotSystem } from './game/JackpotSystem.ts';
 import { SlotSystem } from './game/SlotSystem.ts';
 import { CabinetColliders } from './physics/CabinetColliders.ts';
@@ -79,6 +80,11 @@ async function bootstrap(): Promise<void> {
   const haptics = new HapticsManager(settings.shakeAndVibrateEnabled);
   sceneManager.cameraDirector.setShakeEnabled(settings.shakeAndVibrateEnabled);
   sceneManager.cameraDirector.setEffectCameraEnabled(settings.effectCameraEnabled);
+  const fpArmsController = new FirstPersonArmsController(
+    sceneManager.fpArmsAnchor,
+    sceneManager.fpArms
+  );
+  fpArmsController.setEnabled(settings.firstPersonArmsEnabled);
   const applyAudioSettingsToEngine = (): void => {
     soundEngine.setBgmVolume(settings.bgmVolume, false);
     soundEngine.setBgmEnabled(settings.bgmEnabled);
@@ -425,6 +431,7 @@ async function bootstrap(): Promise<void> {
       betValue: bet,
       isHeavy: false,
     });
+    fpArmsController.triggerNormalDrop(isAuto);
   };
 
   const fireHeavyMedal = (x: number, freeDebug = false): void => {
@@ -474,6 +481,7 @@ async function bootstrap(): Promise<void> {
       betValue: bet,
       isHeavy: true,
     });
+    fpArmsController.triggerHeavyDrop();
   };
 
   const triggerDebugV2Action = (action: DebugV2Action): void => {
@@ -529,6 +537,18 @@ async function bootstrap(): Promise<void> {
       saveManager.saveNow(gameState, settings);
       shopModal.sync(gameState);
       hud.spawnFloatingGain('+5,000枚 (強化資金)');
+    } else if (action === 'toggle_arms') {
+      settings.firstPersonArmsEnabled = !settings.firstPersonArmsEnabled;
+      fpArmsController.setEnabled(settings.firstPersonArmsEnabled);
+      hud.setEffectUiState(
+        settings.shakeAndVibrateEnabled,
+        settings.effectCameraEnabled,
+        settings.firstPersonArmsEnabled
+      );
+      saveManager.saveNow(gameState, settings);
+      hud.spawnFloatingGain(
+        `一人称アーム：${settings.firstPersonArmsEnabled ? 'ON' : 'OFF'}`
+      );
     }
   };
 
@@ -619,13 +639,31 @@ async function bootstrap(): Promise<void> {
       settings.shakeAndVibrateEnabled = !settings.shakeAndVibrateEnabled;
       haptics.setEnabled(settings.shakeAndVibrateEnabled);
       sceneManager.cameraDirector.setShakeEnabled(settings.shakeAndVibrateEnabled);
-      hud.setEffectUiState(settings.shakeAndVibrateEnabled, settings.effectCameraEnabled);
+      hud.setEffectUiState(
+        settings.shakeAndVibrateEnabled,
+        settings.effectCameraEnabled,
+        settings.firstPersonArmsEnabled
+      );
       saveManager.saveNow(gameState, settings);
     },
     onToggleEffectCamera: () => {
       settings.effectCameraEnabled = !settings.effectCameraEnabled;
       sceneManager.cameraDirector.setEffectCameraEnabled(settings.effectCameraEnabled);
-      hud.setEffectUiState(settings.shakeAndVibrateEnabled, settings.effectCameraEnabled);
+      hud.setEffectUiState(
+        settings.shakeAndVibrateEnabled,
+        settings.effectCameraEnabled,
+        settings.firstPersonArmsEnabled
+      );
+      saveManager.saveNow(gameState, settings);
+    },
+    onToggleFirstPersonArms: () => {
+      settings.firstPersonArmsEnabled = !settings.firstPersonArmsEnabled;
+      fpArmsController.setEnabled(settings.firstPersonArmsEnabled);
+      hud.setEffectUiState(
+        settings.shakeAndVibrateEnabled,
+        settings.effectCameraEnabled,
+        settings.firstPersonArmsEnabled
+      );
       saveManager.saveNow(gameState, settings);
     },
     onResetSave: () => {
@@ -647,13 +685,18 @@ async function bootstrap(): Promise<void> {
       haptics.setEnabled(settings.shakeAndVibrateEnabled);
       sceneManager.cameraDirector.setShakeEnabled(settings.shakeAndVibrateEnabled);
       sceneManager.cameraDirector.setEffectCameraEnabled(settings.effectCameraEnabled);
+      fpArmsController.setEnabled(settings.firstPersonArmsEnabled);
       sceneManager.cameraDirector.clearAllShakes();
       sceneManager.lighting.setFeverActive(gameState.feverMode);
       sceneManager.lighting.restoreBasePreset();
       hud.setAudioUiState(getAudioUiPayload());
       hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
       hud.setQualityUiState(settings.quality);
-      hud.setEffectUiState(settings.shakeAndVibrateEnabled, settings.effectCameraEnabled);
+      hud.setEffectUiState(
+        settings.shakeAndVibrateEnabled,
+        settings.effectCameraEnabled,
+        settings.firstPersonArmsEnabled
+      );
       gameState.setBetMultiplier(1);
       hud.setBetUiState(1);
       gameState.guardGauge = 0;
@@ -768,7 +811,11 @@ async function bootstrap(): Promise<void> {
   hud.setAutoUiState(settings.autoSwing, settings.autoDrop);
   hud.setBetUiState(gameState.betMultiplier);
   hud.setQualityUiState(settings.quality);
-  hud.setEffectUiState(settings.shakeAndVibrateEnabled, settings.effectCameraEnabled);
+  hud.setEffectUiState(
+    settings.shakeAndVibrateEnabled,
+    settings.effectCameraEnabled,
+    settings.firstPersonArmsEnabled
+  );
   sceneManager.lighting.setFeverActive(gameState.feverMode);
   sceneManager.lighting.restoreBasePreset();
   syncBgmScene();
@@ -1419,6 +1466,14 @@ async function bootstrap(): Promise<void> {
       syncBgmScene();
     }
     sceneManager.cameraDirector.update(dtSec);
+    fpArmsController.setPortrait(sceneManager.isFpArmsPortrait());
+    fpArmsController.setAimX(controls.getAimX());
+    fpArmsController.setBetAndCredits(
+      gameState.betMultiplier,
+      gameState.credits >= gameState.betMultiplier
+    );
+    fpArmsController.setChargeRatio(hud.getEffectiveChargeRatio());
+    fpArmsController.update(dtSec, sceneManager.cameraDirector.getEffectiveMode());
 
     // ルーレット演出完了後に上部左右ホッパーから大量メダルを分散放出（上限到達時は直接加算）
     if (payoutRemaining > 0 && !jackpotSystem.isRouletteActive()) {

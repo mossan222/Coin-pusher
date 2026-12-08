@@ -26,6 +26,7 @@ export interface PersistedSettings {
   autoDrop: boolean;
   shakeAndVibrateEnabled: boolean;
   effectCameraEnabled: boolean;
+  firstPersonArmsEnabled: boolean;
 }
 
 export interface FreeSaveData {
@@ -153,6 +154,7 @@ export class SaveManager {
         autoDrop: false,
         shakeAndVibrateEnabled: true,
         effectCameraEnabled: true,
+        firstPersonArmsEnabled: true,
       },
     };
   }
@@ -484,6 +486,10 @@ export class SaveManager {
       effectCameraEnabled:
         typeof rawSettings?.effectCameraEnabled === 'boolean'
           ? rawSettings.effectCameraEnabled
+          : true,
+      firstPersonArmsEnabled:
+        typeof rawSettings?.firstPersonArmsEnabled === 'boolean'
+          ? rawSettings.firstPersonArmsEnabled
           : true,
     };
   }

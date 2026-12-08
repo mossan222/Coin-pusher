@@ -1,6 +1,6 @@
 // Service Worker: アプリ本体および 3D モデル (.glb) のキャッシュ・更新管理
 const CACHE_PREFIX = 'coin-pusher-';
-const CACHE_NAME = 'coin-pusher-v2.4.0';
+const CACHE_NAME = 'coin-pusher-v2.6.0';
 
 const PRECACHE_URLS = [
   '/',
@@ -20,6 +20,7 @@ const PRECACHE_URLS = [
   '/models/roulette_wheel.glb',
   '/models/hopper_chute.glb',
   '/models/arcade_env.glb',
+  '/models/fp_arms.glb',
 ];
 
 self.addEventListener('install', (event) => {

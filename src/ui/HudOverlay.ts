@@ -16,7 +16,8 @@ export type DebugV2Action =
   | 'target_right'
   | 'jp_course'
   | 'add_credits'
-  | 'challenge_10s';
+  | 'challenge_10s'
+  | 'toggle_arms';
 
 export interface SkillUiState {
   readonly guardGauge: number;
@@ -53,6 +54,7 @@ export interface HudHandlers {
   onQualityChange: (quality: QualityPreset) => void;
   onToggleShakeVibrate: () => void;
   onToggleEffectCamera: () => void;
+  onToggleFirstPersonArms: () => void;
   onResetSave: () => void;
   onModalToggle: (isOpen: boolean) => void;
   onOpenShop: () => void;
@@ -121,6 +123,7 @@ export class HudOverlay {
   private readonly qualityButtons: NodeListOf<HTMLButtonElement>;
   private readonly shakeVibrateBtnEl: HTMLButtonElement;
   private readonly effectCameraBtnEl: HTMLButtonElement;
+  private readonly fpArmsBtnEl: HTMLButtonElement;
 
   private bannerTimerSec = 0;
   private flashTimerSec = 0;
@@ -264,6 +267,7 @@ export class HudOverlay {
             <button data-debug-v2="jp_course" type="button" class="cp-debug-btn">[J]JPコース</button>
             <button data-debug-v2="add_credits" type="button" class="cp-debug-btn">[+$]強化資金+5000</button>
             <button data-debug-v2="challenge_10s" type="button" class="cp-debug-btn">[C10]残10秒</button>
+            <button data-debug-v2="toggle_arms" type="button" class="cp-debug-btn">[A]腕切替</button>
           </div>
         </div>
 
@@ -320,6 +324,7 @@ export class HudOverlay {
             <div style="display:flex; flex-direction:column; gap:6px;">
               <button data-hud="shake-vibrate-btn" type="button" title="画面シェイクと端末バイブレーションを切り替えます" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">📳 画面シェイク・振動：ON</button>
               <button data-hud="effect-camera-btn" type="button" title="リーチやブラックアウト時のカメラズームを切り替えます（画面酔い対策）" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">🎥 演出カメラ（ズーム）：ON</button>
+              <button data-hud="fp-arms-btn" type="button" title="手前の一人称アーム（腕・メダルカップ）表示を切り替えます" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">🖐️ 一人称アーム表示：ON</button>
             </div>
           </div>
 
@@ -415,6 +420,7 @@ export class HudOverlay {
     this.qualityButtons = this.root.querySelectorAll('[data-quality]') as NodeListOf<HTMLButtonElement>;
     this.shakeVibrateBtnEl = this.root.querySelector('[data-hud="shake-vibrate-btn"]') as HTMLButtonElement;
     this.effectCameraBtnEl = this.root.querySelector('[data-hud="effect-camera-btn"]') as HTMLButtonElement;
+    this.fpArmsBtnEl = this.root.querySelector('[data-hud="fp-arms-btn"]') as HTMLButtonElement;
 
     const stopPointer = (el: Element): void => {
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -620,6 +626,11 @@ export class HudOverlay {
       handlers.onToggleEffectCamera();
     });
 
+    this.fpArmsBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handlers.onToggleFirstPersonArms();
+    });
+
     this.resetBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!this.resetConfirmArmed) {
@@ -772,6 +783,19 @@ export class HudOverlay {
   }
 
   /**
+   * 現在のヘビーメダルチャージ進行率（ボタン長押し／Cキー／右クリック最大値）を返す
+   */
+  public getEffectiveChargeRatio(): number {
+    const btnRatio = this.btnChargeActive
+      ? Math.min(
+          1,
+          (performance.now() - this.btnChargeStartMs) / (CONFIG.MEDAL.HEAVY_CHARGE_SEC * 1000)
+        )
+      : 0;
+    return Math.max(btnRatio, this.externalChargeRatio);
+  }
+
+  /**
    * ジャスト投入タイミング表示を更新する
    */
   public setJustTimingUi(active: boolean): void {
@@ -879,7 +903,11 @@ export class HudOverlay {
   /**
    * 演出・カメラ設定ボタンの表示を更新する
    */
-  public setEffectUiState(shakeAndVibrate: boolean, effectCamera: boolean): void {
+  public setEffectUiState(
+    shakeAndVibrate: boolean,
+    effectCamera: boolean,
+    firstPersonArms = true
+  ): void {
     this.shakeVibrateBtnEl.textContent = `📳 画面シェイク・振動：${shakeAndVibrate ? 'ON' : 'OFF'}`;
     this.shakeVibrateBtnEl.style.borderColor = shakeAndVibrate
       ? '#38bdf8'
@@ -891,6 +919,12 @@ export class HudOverlay {
       ? '#38bdf8'
       : 'rgba(255,255,255,0.2)';
     this.effectCameraBtnEl.style.color = effectCamera ? '#e0f2fe' : '#94a3b8';
+
+    this.fpArmsBtnEl.textContent = `🖐️ 一人称アーム表示：${firstPersonArms ? 'ON' : 'OFF'}`;
+    this.fpArmsBtnEl.style.borderColor = firstPersonArms
+      ? '#38bdf8'
+      : 'rgba(255,255,255,0.2)';
+    this.fpArmsBtnEl.style.color = firstPersonArms ? '#e0f2fe' : '#94a3b8';
   }
 
   /**

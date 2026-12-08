@@ -10,6 +10,7 @@ import {
   AssetRegistry,
   type ArcadeEnvRefs,
   type ChuckerRefs,
+  type FpArmsRefs,
   type RouletteRefs,
   type SlotUnitRefs,
 } from './AssetRegistry.ts';
@@ -30,8 +31,11 @@ export class SceneManager {
   public readonly chucker: ChuckerRefs;
   public readonly rouletteUnit: RouletteRefs;
   public readonly victoryParticles: VictoryParticles;
+  public readonly fpArms: FpArmsRefs;
+  public readonly fpArmsAnchor = new THREE.Group();
 
   private readonly container: HTMLElement;
+  private fpArmsPortrait = false;
   private readonly arcadeEnv: ArcadeEnvRefs;
   private readonly pusherMesh: THREE.Group;
   private readonly shooterMesh: THREE.Group;
@@ -83,7 +87,14 @@ export class SceneManager {
     pmrem.dispose();
 
     this.cameraDirector = new CameraDirector(width, height);
+    this.scene.add(this.cameraDirector.camera);
     this.assets = preloadedAssets ?? new AssetRegistry();
+
+    this.fpArmsAnchor.name = 'FPArmsCameraAnchor';
+    this.cameraDirector.camera.add(this.fpArmsAnchor);
+    this.fpArms = this.assets.createFpArmsMesh();
+    this.fpArmsAnchor.add(this.fpArms.root);
+    this.updateFpArmsLayout(width, height);
 
     const hemi = new THREE.HemisphereLight(0xeef4ff, 0x1a2238, 0.45);
     this.scene.add(hemi);
@@ -320,6 +331,22 @@ export class SceneManager {
     this.composer.setSize(width, height);
     this.bloomPass.resolution.set(width, height);
     this.cameraDirector.updateViewport(width, height);
+    this.updateFpArmsLayout(width, height);
+  }
+
+  /**
+   * 画面サイズ・アスペクト比に応じて一人称アーム用スマホ縦画面判定を更新する
+   */
+  private updateFpArmsLayout(width: number, height: number): void {
+    const aspect = width / Math.max(1, height);
+    this.fpArmsPortrait = aspect < 1.0 || width < 768;
+  }
+
+  /**
+   * スマホ縦画面モード判定を返す
+   */
+  public isFpArmsPortrait(): boolean {
+    return this.fpArmsPortrait;
   }
 
   /**

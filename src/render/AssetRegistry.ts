@@ -23,7 +23,8 @@ export type ModelAssetId =
   | 'slot_unit'
   | 'roulette_wheel'
   | 'hopper_chute'
-  | 'arcade_env';
+  | 'arcade_env'
+  | 'fp_arms';
 
 interface ModelSpec {
   readonly id: ModelAssetId;
@@ -41,6 +42,7 @@ const MODEL_SPECS: readonly ModelSpec[] = [
   { id: 'roulette_wheel', expectedSize: [1.96, 1.96, 0.25] },
   { id: 'hopper_chute', expectedSize: [0.50, 0.44, 0.50] },
   { id: 'arcade_env', expectedSize: [28.8, 9.8, 28.4] },
+  { id: 'fp_arms', expectedSize: [1.10, 0.55, 0.70] },
 ];
 
 /** スロットユニット操作用ハンドル */
@@ -77,6 +79,23 @@ export interface ArcadeEnvRefs {
   readonly emissiveEntries: readonly EnvEmissiveEntry[];
   readonly detailObjects: readonly THREE.Object3D[];
   readonly envMeshes: readonly THREE.Mesh[];
+}
+
+/** 一人称アーム参照ハンドル */
+export interface FpArmsRefs {
+  readonly root: THREE.Group;
+  readonly rightArmPivot: THREE.Object3D;
+  readonly rightWristPivot: THREE.Object3D;
+  readonly rightThumbPivot: THREE.Object3D;
+  readonly rightIndexPivot: THREE.Object3D;
+  readonly rightOtherFingersPivot: THREE.Object3D;
+  readonly heldCoinSocket: THREE.Object3D;
+  readonly heldCoinMesh: THREE.Mesh;
+  readonly heldCoinMaterial: THREE.MeshStandardMaterial;
+  readonly leftArmPivot: THREE.Object3D;
+  readonly leftWristPivot: THREE.Object3D;
+  readonly leftFingersPivot: THREE.Object3D;
+  readonly medalCup: THREE.Object3D;
 }
 
 /**
@@ -1230,6 +1249,193 @@ export class AssetRegistry {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
+  }
+
+  /**
+   * 一人称アームモデルを生成する（fp_arms.glb 優先、全メッシュ影無効化＋保持コイン装着）
+   */
+  public createFpArmsMesh(): FpArmsRefs {
+    const heldCoinMat = new THREE.MeshStandardMaterial({
+      color: CONFIG.MEDAL.COLOR_X1,
+      metalness: 0.85,
+      roughness: 0.30,
+      emissive: new THREE.Color(0xff9f1c),
+      emissiveIntensity: 0,
+    });
+    const heldCoinMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.03, 0.006, 20),
+      heldCoinMat
+    );
+    heldCoinMesh.name = 'FP_HeldCoin';
+    heldCoinMesh.rotation.z = Math.PI / 2;
+    heldCoinMesh.castShadow = false;
+    heldCoinMesh.receiveShadow = false;
+
+    const loaded = this.cloneModelScene('fp_arms');
+    if (loaded) {
+      loaded.name = 'FpArmsGLB';
+      loaded.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = false;
+          obj.receiveShadow = false;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.emissiveIntensity = 0;
+            }
+          }
+        }
+      });
+
+      const rightArmPivot = loaded.getObjectByName('FP_RightArmPivot');
+      const rightWristPivot = loaded.getObjectByName('FP_RightWristPivot');
+      const rightThumbPivot = loaded.getObjectByName('FP_RightThumbPivot');
+      const rightIndexPivot = loaded.getObjectByName('FP_RightIndexPivot');
+      const rightOtherFingersPivot = loaded.getObjectByName('FP_RightOtherFingersPivot');
+      const heldCoinSocket = loaded.getObjectByName('FP_HeldCoinSocket');
+      const leftArmPivot = loaded.getObjectByName('FP_LeftArmPivot');
+      const leftWristPivot = loaded.getObjectByName('FP_LeftWristPivot');
+      const leftFingersPivot = loaded.getObjectByName('FP_LeftFingersPivot');
+      const medalCup = loaded.getObjectByName('FP_MedalCup');
+
+      if (
+        rightArmPivot &&
+        rightWristPivot &&
+        rightThumbPivot &&
+        rightIndexPivot &&
+        rightOtherFingersPivot &&
+        heldCoinSocket &&
+        leftArmPivot &&
+        leftWristPivot &&
+        leftFingersPivot &&
+        medalCup
+      ) {
+        heldCoinSocket.add(heldCoinMesh);
+        return {
+          root: loaded,
+          rightArmPivot,
+          rightWristPivot,
+          rightThumbPivot,
+          rightIndexPivot,
+          rightOtherFingersPivot,
+          heldCoinSocket,
+          heldCoinMesh,
+          heldCoinMaterial: heldCoinMat,
+          leftArmPivot,
+          leftWristPivot,
+          leftFingersPivot,
+          medalCup,
+        };
+      }
+      console.warn('[AssetRegistry] fp_arms.glb の必要ピボットが不足しているため仮形状へフォールバック');
+    }
+
+    // 仮形状フォールバック（同一ピボット構造・高 roughness PBR）
+    const root = new THREE.Group();
+    root.name = 'FpArmsProvisional';
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.05 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.62, metalness: 0.12 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf0c2a2, roughness: 0.78, metalness: 0.0 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.08 });
+
+    const rightArmPivot = new THREE.Group();
+    rightArmPivot.name = 'FP_RightArmPivot';
+    rightArmPivot.position.set(0.34, 0, 0);
+    root.add(rightArmPivot);
+
+    const rForearm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.28), sleeveMat);
+    rForearm.position.set(0, 0, 0.04);
+    rightArmPivot.add(rForearm);
+    const rBand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.035), bandMat);
+    rBand.position.set(0, 0, -0.16);
+    rightArmPivot.add(rBand);
+
+    const rightWristPivot = new THREE.Group();
+    rightWristPivot.name = 'FP_RightWristPivot';
+    rightWristPivot.position.set(0, 0, -0.215);
+    rightArmPivot.add(rightWristPivot);
+
+    const rHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.04, 0.09), gloveMat);
+    rHand.position.set(0, 0, -0.045);
+    rightWristPivot.add(rHand);
+
+    const rightThumbPivot = new THREE.Group();
+    rightThumbPivot.name = 'FP_RightThumbPivot';
+    rightThumbPivot.position.set(-0.042, 0.002, -0.036);
+    rightWristPivot.add(rightThumbPivot);
+    const rThumb = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.095), skinMat);
+    rThumb.position.set(0, 0, -0.048);
+    rightThumbPivot.add(rThumb);
+
+    const rightIndexPivot = new THREE.Group();
+    rightIndexPivot.name = 'FP_RightIndexPivot';
+    rightIndexPivot.position.set(-0.02, 0.006, -0.088);
+    rightWristPivot.add(rightIndexPivot);
+    const rIndex = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.055), skinMat);
+    rIndex.position.set(0, 0, -0.028);
+    rightIndexPivot.add(rIndex);
+
+    const rightOtherFingersPivot = new THREE.Group();
+    rightOtherFingersPivot.name = 'FP_RightOtherFingersPivot';
+    rightOtherFingersPivot.position.set(0.014, -0.002, -0.088);
+    rightWristPivot.add(rightOtherFingersPivot);
+    const rOther = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.048), skinMat);
+    rOther.position.set(0, -0.01, -0.024);
+    rightOtherFingersPivot.add(rOther);
+
+    const heldCoinSocket = new THREE.Group();
+    heldCoinSocket.name = 'FP_HeldCoinSocket';
+    heldCoinSocket.position.set(-0.029, 0.008, -0.14);
+    rightWristPivot.add(heldCoinSocket);
+    heldCoinSocket.add(heldCoinMesh);
+
+    const leftArmPivot = new THREE.Group();
+    leftArmPivot.name = 'FP_LeftArmPivot';
+    leftArmPivot.position.set(-0.44, 0, 0);
+    root.add(leftArmPivot);
+    const lForearm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.28), sleeveMat);
+    lForearm.position.set(0, 0, 0.04);
+    leftArmPivot.add(lForearm);
+
+    const leftWristPivot = new THREE.Group();
+    leftWristPivot.name = 'FP_LeftWristPivot';
+    leftWristPivot.position.set(0, 0, -0.215);
+    leftArmPivot.add(leftWristPivot);
+    const lHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.04, 0.09), gloveMat);
+    lHand.position.set(0, 0, -0.045);
+    leftWristPivot.add(lHand);
+
+    const leftFingersPivot = new THREE.Group();
+    leftFingersPivot.name = 'FP_LeftFingersPivot';
+    leftFingersPivot.position.set(0.002, 0.004, -0.088);
+    leftWristPivot.add(leftFingersPivot);
+    const lFingers = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.024, 0.045), skinMat);
+    lFingers.position.set(0, 0.01, -0.02);
+    leftFingersPivot.add(lFingers);
+
+    const medalCup = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.058, 0.042, 0.085, 14),
+      new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.48, metalness: 0.4 })
+    );
+    medalCup.name = 'FP_MedalCup';
+    medalCup.position.set(0.012, 0.004, -0.118);
+    leftWristPivot.add(medalCup);
+
+    return {
+      root,
+      rightArmPivot,
+      rightWristPivot,
+      rightThumbPivot,
+      rightIndexPivot,
+      rightOtherFingersPivot,
+      heldCoinSocket,
+      heldCoinMesh,
+      heldCoinMaterial: heldCoinMat,
+      leftArmPivot,
+      leftWristPivot,
+      leftFingersPivot,
+      medalCup,
+    };
   }
 
   /**
