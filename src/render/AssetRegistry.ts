@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CONFIG, JP_POCKETS } from '../core/Config.ts';
+import {
+  CONFIG,
+  JP_POCKETS,
+  JP_POCKETS_HIGH_RISK,
+  type FieldBallType,
+  type JpCourseId,
+} from '../core/Config.ts';
 
 /** スロット絵柄一覧（ドラム円周上の配置順） */
 export const SLOT_SYMBOLS = ['1', '2', '3', '4', '5', '6', '7', 'BALL'] as const;
@@ -56,6 +62,7 @@ export interface RouletteRefs {
   readonly rotor: THREE.Object3D;
   readonly pin: THREE.Object3D;
   readonly ledRingMaterial: THREE.MeshStandardMaterial;
+  readonly faceMaterial: THREE.MeshStandardMaterial;
 }
 
 /** ゲーセン背景の発光マテリアル参照 */
@@ -79,7 +86,7 @@ export class AssetRegistry {
   private readonly loadedModels = new Map<ModelAssetId, THREE.Group>();
   private readonly loader = new GLTFLoader();
   private reelTextureCache: THREE.CanvasTexture | null = null;
-  private rouletteTextureCache: THREE.CanvasTexture | null = null;
+  private readonly rouletteTextures: Partial<Record<JpCourseId, THREE.CanvasTexture>> = {};
 
   /**
    * public/models/*.glb を一括で事前読み込みする（未配置ファイルは安全に仮形状フォールバック）
@@ -211,7 +218,8 @@ export class AssetRegistry {
         }
         const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
         if (mat instanceof THREE.MeshStandardMaterial) {
-          mat.color.setHex(0xdca226);
+          // InstancedMesh.setColorAt による倍率・ヘビー色分けのためベース色は白にする
+          mat.color.setHex(0xffffff);
           mat.emissive.setHex(0x000000);
           mat.emissiveIntensity = 0;
           mat.metalness = 0.85;
@@ -228,7 +236,7 @@ export class AssetRegistry {
       24
     );
     const material = new THREE.MeshStandardMaterial({
-      color: 0xdca226,
+      color: 0xffffff,
       metalness: 0.85,
       roughness: 0.30,
       emissive: 0x000000,
@@ -711,33 +719,40 @@ export class AssetRegistry {
   }
 
   /**
-   * 盤面上の特殊ボールを生成する（field_ball.glb 優先）
+   * 盤面上の特殊ボールを生成する（field_ball.glb 優先・赤/青/ボム色分け対応）
    */
-  public createFieldBallMesh(): THREE.Group {
+  public createFieldBallMesh(ballType: FieldBallType = 'red'): THREE.Group {
+    const theme =
+      ballType === 'blue'
+        ? { outer: 0x0284c7, outerEmissive: 0x0369a1, core: 0x38bdf8, coreEmissive: 0x0ea5e9, opacity: 0.62, coreInt: 0.55 }
+        : ballType === 'bomb'
+          ? { outer: 0x1e293b, outerEmissive: 0x9a3412, core: 0xff4500, coreEmissive: 0xff5500, opacity: 0.88, coreInt: 1.45 }
+          : { outer: 0xdc2626, outerEmissive: 0x991b1b, core: 0xfbbf24, coreEmissive: 0xd97706, opacity: 0.62, coreInt: 0.55 };
+
     const loaded = this.cloneModelScene('field_ball');
     if (loaded) {
-      loaded.name = 'FieldBallGLB';
+      loaded.name = `FieldBallGLB_${ballType}`;
       const outer = loaded.getObjectByName('Ball_Outer');
       if (outer instanceof THREE.Mesh && outer.material instanceof THREE.MeshStandardMaterial) {
-        outer.material.color.setHex(0x0284c7);
-        outer.material.emissive.setHex(0x0369a1);
-        outer.material.emissiveIntensity = 0.08;
+        outer.material.color.setHex(theme.outer);
+        outer.material.emissive.setHex(theme.outerEmissive);
+        outer.material.emissiveIntensity = ballType === 'bomb' ? 0.25 : 0.08;
         outer.material.transparent = true;
-        outer.material.opacity = 0.60;
-        outer.material.roughness = 0.14;
-        outer.material.metalness = 0.18;
+        outer.material.opacity = theme.opacity;
+        outer.material.roughness = ballType === 'bomb' ? 0.35 : 0.14;
+        outer.material.metalness = ballType === 'bomb' ? 0.65 : 0.18;
       }
       const core = loaded.getObjectByName('Ball_Core');
       if (core instanceof THREE.Mesh && core.material instanceof THREE.MeshStandardMaterial) {
-        core.material.color.setHex(0xf59e0b);
-        core.material.emissive.setHex(0xd97706);
-        core.material.emissiveIntensity = 0.45;
+        core.material.color.setHex(theme.core);
+        core.material.emissive.setHex(theme.coreEmissive);
+        core.material.emissiveIntensity = theme.coreInt;
       }
       const band = loaded.getObjectByName('Ball_Band');
       if (band instanceof THREE.Mesh && band.material instanceof THREE.MeshStandardMaterial) {
-        band.material.color.setHex(0xdca226);
-        band.material.emissive.setHex(0x000000);
-        band.material.emissiveIntensity = 0;
+        band.material.color.setHex(ballType === 'bomb' ? 0xf97316 : 0xdca226);
+        band.material.emissive.setHex(ballType === 'bomb' ? 0xea580c : 0x000000);
+        band.material.emissiveIntensity = ballType === 'bomb' ? 0.8 : 0;
         band.material.metalness = 0.88;
         band.material.roughness = 0.26;
       }
@@ -745,18 +760,18 @@ export class AssetRegistry {
     }
 
     const group = new THREE.Group();
-    group.name = 'FieldBallProvisional';
+    group.name = `FieldBallProvisional_${ballType}`;
 
     const outer = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.BALL.RADIUS, 24, 18),
       new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        emissive: new THREE.Color(0x0369a1),
-        emissiveIntensity: 0.08,
-        roughness: 0.14,
-        metalness: 0.18,
+        color: theme.outer,
+        emissive: new THREE.Color(theme.outerEmissive),
+        emissiveIntensity: ballType === 'bomb' ? 0.25 : 0.08,
+        roughness: ballType === 'bomb' ? 0.35 : 0.14,
+        metalness: ballType === 'bomb' ? 0.65 : 0.18,
         transparent: true,
-        opacity: 0.60,
+        opacity: theme.opacity,
       })
     );
     outer.castShadow = true;
@@ -765,9 +780,9 @@ export class AssetRegistry {
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.BALL.RADIUS * 0.54, 16, 12),
       new THREE.MeshStandardMaterial({
-        color: 0xf59e0b,
-        emissive: new THREE.Color(0xd97706),
-        emissiveIntensity: 0.45,
+        color: theme.core,
+        emissive: new THREE.Color(theme.coreEmissive),
+        emissiveIntensity: theme.coreInt,
         roughness: 0.25,
       })
     );
@@ -883,7 +898,7 @@ export class AssetRegistry {
           face.position.z = 0.025;
           rotor.add(face);
         }
-        return { group: loaded, rotor, pin, ledRingMaterial: ledRingMat };
+        return { group: loaded, rotor, pin, ledRingMaterial: ledRingMat, faceMaterial: faceMat };
       }
       console.warn(
         '[AssetRegistry] roulette_wheel.glb に Roulette_Rotor / Roulette_Pin が見つからないため仮形状へフォールバック'
@@ -915,17 +930,15 @@ export class AssetRegistry {
     const rotor = new THREE.Group();
     rotor.name = 'Roulette_Rotor';
 
-    const face = new THREE.Mesh(
-      new THREE.CircleGeometry(r, 48),
-      new THREE.MeshStandardMaterial({
-        map: faceTex,
-        emissiveMap: faceTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.16,
-        roughness: 0.70,
-        metalness: 0.0,
-      })
-    );
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: faceTex,
+      emissiveMap: faceTex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.16,
+      roughness: 0.70,
+      metalness: 0.0,
+    });
+    const face = new THREE.Mesh(new THREE.CircleGeometry(r, 48), faceMat);
     face.position.z = 0.01;
     rotor.add(face);
 
@@ -972,15 +985,17 @@ export class AssetRegistry {
 
     group.add(pin);
 
-    return { group, rotor, pin, ledRingMaterial };
+    return { group, rotor, pin, ledRingMaterial, faceMaterial: faceMat };
   }
 
   /**
-   * 12ポケット ルーレット盤面用テクスチャを取得・生成する
+   * 12ポケット ルーレット盤面用テクスチャを取得・生成する（コース別にキャッシュ）
    */
-  private getRouletteTexture(): THREE.CanvasTexture {
-    if (this.rouletteTextureCache) return this.rouletteTextureCache;
+  public getRouletteTexture(course: JpCourseId = 'STABLE'): THREE.CanvasTexture {
+    const cached = this.rouletteTextures[course];
+    if (cached) return cached;
 
+    const pockets = course === 'HIGH_RISK' ? JP_POCKETS_HIGH_RISK : JP_POCKETS;
     const size = 1024;
     const cx = size / 2;
     const cy = size / 2;
@@ -992,8 +1007,8 @@ export class AssetRegistry {
       throw new Error('ルーレット盤面用 2D コンテキストを取得できませんでした。');
     }
 
-    const slice = (Math.PI * 2) / JP_POCKETS.length;
-    JP_POCKETS.forEach((pocket, idx) => {
+    const slice = (Math.PI * 2) / pockets.length;
+    pockets.forEach((pocket, idx) => {
       const centerAngle = -Math.PI / 2 + idx * slice;
       const start = centerAngle - slice / 2;
       const end = centerAngle + slice / 2;
@@ -1004,8 +1019,8 @@ export class AssetRegistry {
       ctx.closePath();
       ctx.fillStyle = pocket.color;
       ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = course === 'HIGH_RISK' ? 6 : 5;
+      ctx.strokeStyle = course === 'HIGH_RISK' ? '#f0abfc' : '#0f172a';
       ctx.stroke();
 
       ctx.save();
@@ -1015,20 +1030,28 @@ export class AssetRegistry {
       ctx.textBaseline = 'middle';
       ctx.font =
         pocket.kind === 'GRAND_JP'
-          ? '900 38px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif'
-          : '800 42px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+          ? '900 36px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif'
+          : '800 40px "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif';
+      ctx.fillStyle = pocket.kind === 'OUT_10' ? '#cbd5e1' : '#ffffff';
+      ctx.strokeStyle = 'rgba(0,0,0,0.72)';
       ctx.lineWidth = 6;
       ctx.strokeText(pocket.shortLabel, 0, -cx * 0.64);
       ctx.fillText(pocket.shortLabel, 0, -cx * 0.64);
       ctx.restore();
     });
 
+    if (course === 'HIGH_RISK') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, cx - 12, 0, Math.PI * 2);
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = '#e879f9';
+      ctx.stroke();
+    }
+
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
-    this.rouletteTextureCache = tex;
+    this.rouletteTextures[course] = tex;
     return tex;
   }
 

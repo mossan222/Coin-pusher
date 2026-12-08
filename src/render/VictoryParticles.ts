@@ -28,8 +28,15 @@ const CONFETTI_PALETTE = [
   new THREE.Color(0xa855f7),
 ];
 
+const EXPLOSION_PALETTE = [
+  new THREE.Color(0xff4500),
+  new THREE.Color(0xf97316),
+  new THREE.Color(0xfde047),
+  new THREE.Color(0xef4444),
+];
+
 /**
- * 大当たり・JP演出時に InstancedMesh（1ドローコール）で紙吹雪＆スパークを舞わせるクラス
+ * 大当たり・JP・ボム爆発演出時に InstancedMesh（1ドローコール）でパーティクルを舞わせるクラス
  */
 export class VictoryParticles {
   private readonly mesh: THREE.InstancedMesh;
@@ -118,7 +125,47 @@ export class VictoryParticles {
       s.vry = (Math.random() - 0.5) * 10;
       s.vrz = (Math.random() - 0.5) * 10;
       s.phase = Math.random() * Math.PI * 2;
+      this.mesh.setColorAt(i, CONFETTI_PALETTE[i % CONFETTI_PALETTE.length]);
       spawned += 1;
+    }
+    if (spawned > 0 && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /**
+   * ボムボール爆発時の爆炎スパークを放射状に放出する
+   */
+  public burstExplosion(originX: number, originY: number, originZ: number, count = 45): void {
+    if (!this.enabled) return;
+    let spawned = 0;
+    for (let i = 0; i < this.capacity && spawned < count; i++) {
+      const s = this.slots[i];
+      if (s.active) continue;
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.8 + Math.random() * 2.8;
+      s.active = true;
+      s.life = 0;
+      s.maxLife = 0.55 + Math.random() * 0.45;
+      s.x = originX + (Math.random() - 0.5) * 0.3;
+      s.y = originY + 0.15;
+      s.z = originZ + (Math.random() - 0.5) * 0.3;
+      s.vx = Math.cos(angle) * speed;
+      s.vy = 1.8 + Math.random() * 2.5;
+      s.vz = Math.sin(angle) * speed + 1.2;
+      s.rx = Math.random() * Math.PI * 2;
+      s.ry = Math.random() * Math.PI * 2;
+      s.rz = Math.random() * Math.PI * 2;
+      s.vrx = (Math.random() - 0.5) * 16;
+      s.vry = (Math.random() - 0.5) * 16;
+      s.vrz = (Math.random() - 0.5) * 16;
+      s.phase = Math.random() * Math.PI * 2;
+      this.mesh.setColorAt(i, EXPLOSION_PALETTE[i % EXPLOSION_PALETTE.length]);
+      spawned += 1;
+    }
+    if (spawned > 0 && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
     }
   }
 

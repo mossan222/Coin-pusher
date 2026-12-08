@@ -25,6 +25,7 @@ interface ExternalSeOptions {
   rateMin?: number;
   rateMax?: number;
   priority?: boolean;
+  onHandle?: (handle: { stop: (fadeSec?: number) => void }) => void;
 }
 
 const SCENE_TO_BGM_KEY: Record<BgmScene, BgmAssetKey> = {
@@ -56,6 +57,7 @@ export class SoundEngine {
   private synthPauseTimerId: number | null = null;
   private activeBlackoutStop: (() => void) | null = null;
   private activeFanfare: FanfarePlaybackHandle | null = null;
+  private activeExternalFanfareStop: ((fadeSec?: number) => void) | null = null;
   private onAssetsUpdatedHandler: (() => void) | null = null;
 
   private muted = false;
@@ -638,13 +640,33 @@ export class SoundEngine {
   }
 
   /**
+   * 再生中のファンファーレ（シンセ／外部音源）を安全に停止する
+   */
+  public stopFanfare(fadeSec = 0.03): void {
+    this.activeFanfare?.stop(fadeSec);
+    this.activeFanfare = null;
+    this.activeExternalFanfareStop?.(fadeSec);
+    this.activeExternalFanfareStop = null;
+  }
+
+  /**
    * 当選・確変突入・JP ファンファーレ
    * （se_fanfare.mp3 が配置されていれば優先再生、未配置時は 90年代レトロアーケード風約 5.5 秒ファンファーレ）
    */
   public playFanfare(isSuper: boolean): void {
-    if (this.playExternalSe('se_fanfare', { gain: 0.9, priority: true })) return;
+    this.stopFanfare(0.03);
+    if (
+      this.playExternalSe('se_fanfare', {
+        gain: 0.9,
+        priority: true,
+        onHandle: (handle) => {
+          this.activeExternalFanfareStop = handle.stop;
+        },
+      })
+    ) {
+      return;
+    }
     if (!this.canPlay(true)) return;
-    this.activeFanfare?.stop(0.05);
     this.activeFanfare = playRetroArcadeFanfare(this.ctx!, this.seGain!, isSuper);
   }
 
@@ -668,6 +690,208 @@ export class SoundEngine {
     osc.connect(gain);
     gain.connect(this.seGain!);
     this.trackVoice(osc, t, 0.035);
+  }
+
+  /**
+   * ジャスト投入成功時の澄んだクリスタルチャイムを再生する
+   */
+  public playJustInsert(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const notes = [1318.5, 1975.5];
+    notes.forEach((freq, idx) => {
+      const start = t + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.18, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+
+      osc.connect(gain);
+      gain.connect(this.seGain!);
+      this.trackVoice(osc, start, 0.15);
+    });
+  }
+
+  /**
+   * ヘビーメダル発射時の重厚なインパクト音を再生する
+   */
+  public playHeavyInsert(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, t);
+    osc.frequency.exponentialRampToValueAtTime(110, t + 0.12);
+
+    gain.gain.setValueAtTime(0.26, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+
+    osc.connect(gain);
+    gain.connect(this.seGain!);
+    this.trackVoice(osc, t, 0.14);
+  }
+
+  /**
+   * 保留レベル昇格時の上昇SEを再生する
+   */
+  public playStockUpgrade(level: 2 | 3 | 4): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const base = level === 4 ? 1046.5 : level === 3 ? 880 : 740;
+    const notes = [base, base * 1.25, base * 1.5];
+    notes.forEach((freq, idx) => {
+      const start = t + idx * 0.04;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.16, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
+
+      osc.connect(gain);
+      gain.connect(this.seGain!);
+      this.trackVoice(osc, start, 0.12);
+    });
+  }
+
+  /**
+   * チルト（台揺らし）時の重い衝撃音を再生する
+   */
+  public playTiltNudge(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+
+    osc.connect(gain);
+    gain.connect(this.seGain!);
+    this.trackVoice(osc, t, 0.18);
+  }
+
+  /**
+   * TILT 警告発動時の警報ブザー音を再生する
+   */
+  public playTiltAlarm(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    [0, 0.18, 0.36].forEach((offset) => {
+      const start = t + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(540, start);
+      osc.frequency.setValueAtTime(380, start + 0.06);
+
+      gain.gain.setValueAtTime(0.18, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+
+      osc.connect(gain);
+      gain.connect(this.seGain!);
+      this.trackVoice(osc, start, 0.14);
+    });
+  }
+
+  /**
+   * ボムボール爆発時の重厚な爆発音を再生する
+   */
+  public playBombExplode(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, t);
+    sub.frequency.exponentialRampToValueAtTime(32, t + 0.34);
+    subGain.gain.setValueAtTime(0.45, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    sub.connect(subGain);
+    subGain.connect(this.seGain!);
+    this.trackVoice(sub, t, 0.38);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1200, t);
+      lp.frequency.exponentialRampToValueAtTime(220, t + 0.28);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.32, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+      noise.connect(lp);
+      lp.connect(nGain);
+      nGain.connect(this.seGain!);
+      this.trackVoice(noise, t, 0.32);
+    }
+  }
+
+  /**
+   * 釘ゾーン的当てヒット音を再生する（1〜5打目で上昇）
+   */
+  public playTargetHit(count: number): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    const step = Math.max(0, Math.min(4, count - 1));
+    const freq = 660 * Math.pow(2, (step * 2) / 12);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.25, t + 0.08);
+
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+
+    osc.connect(gain);
+    gain.connect(this.seGain!);
+    this.trackVoice(osc, t, 0.12);
+  }
+
+  /**
+   * ガターガード発動時のシャッター展開音を再生する
+   */
+  public playGuardActivate(): void {
+    if (!this.canPlay(true)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+
+    [440, 659.25, 880].forEach((freq, idx) => {
+      const start = t + idx * 0.04;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.18, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+      osc.connect(gain);
+      gain.connect(this.seGain!);
+      this.trackVoice(osc, start, 0.15);
+    });
   }
 
   /**
@@ -706,8 +930,7 @@ export class SoundEngine {
     }
     this.activeBlackoutStop?.();
     this.activeBlackoutStop = null;
-    this.activeFanfare?.stop(0);
-    this.activeFanfare = null;
+    this.stopFanfare(0);
     this.externalBgmSessionId += 1;
     this.stopExternalBgm(0);
     this.bgmSynth?.dispose();
@@ -917,9 +1140,37 @@ export class SoundEngine {
     gain.connect(this.seGain!);
 
     this.activeVoices += 1;
+    let stopped = false;
     src.onended = () => {
       this.activeVoices = Math.max(0, this.activeVoices - 1);
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
     };
+    if (opts.onHandle) {
+      opts.onHandle({
+        stop: (fadeSec = 0.03) => {
+          if (stopped) return;
+          stopped = true;
+          const now = ctx.currentTime;
+          try {
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(gain.gain.value, now);
+            if (fadeSec > 0) {
+              gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+              src.stop(now + fadeSec + 0.02);
+            } else {
+              src.stop(now);
+            }
+          } catch {
+            // already stopped
+          }
+        },
+      });
+    }
     src.start(t, asset.trimStartSec, Math.max(0.02, asset.effectiveDurationSec));
     return true;
   }

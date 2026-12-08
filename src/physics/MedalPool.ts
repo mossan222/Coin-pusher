@@ -1,7 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CONFIG } from '../core/Config.ts';
-import type { PhysicsWorld } from './PhysicsWorld.ts';
+import { CONFIG, type BetMultiplier } from '../core/Config.ts';
+import { clampRigidBodyVelocity, type PhysicsWorld } from './PhysicsWorld.ts';
+
+export interface MedalMetadata {
+  readonly betValue: BetMultiplier;
+  readonly isHeavy: boolean;
+}
 
 interface MedalSlot {
   active: boolean;
@@ -9,6 +14,11 @@ interface MedalSlot {
   colliderHandle: number;
   forceSync: boolean;
   stuckSeconds: number;
+  betValue: BetMultiplier;
+  isHeavy: boolean;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
 }
 
 export interface SpawnTransform {
@@ -18,6 +28,8 @@ export interface SpawnTransform {
   rot?: { x: number; y: number; z: number; w: number };
   linvel?: { x: number; y: number; z: number };
   angvel?: { x: number; y: number; z: number };
+  betValue?: BetMultiplier;
+  isHeavy?: boolean;
 }
 
 /**
@@ -38,7 +50,8 @@ export class MedalPool {
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
-  private readonly scaleOne = new THREE.Vector3(1, 1, 1);
+  private readonly tmpScale = new THREE.Vector3(1, 1, 1);
+  private readonly tmpColor = new THREE.Color(CONFIG.MEDAL.COLOR_X1);
   private readonly scaleZero = new THREE.Vector3(0, 0, 0);
 
   constructor(
@@ -72,10 +85,19 @@ export class MedalPool {
         colliderHandle: -1,
         forceSync: false,
         stuckSeconds: 0,
+        betValue: 1,
+        isHeavy: false,
+        scaleX: 1,
+        scaleY: 1,
+        scaleZ: 1,
       };
       this.mesh.setMatrixAt(i, this.tmpMatrix);
+      this.mesh.setColorAt(i, this.tmpColor.setHex(CONFIG.MEDAL.COLOR_X1));
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
     scene.add(this.mesh);
   }
 
@@ -112,12 +134,20 @@ export class MedalPool {
       return false;
     }
 
+    const isHeavy = Boolean(params.isHeavy);
+    const betValue: BetMultiplier = params.betValue ?? 1;
+    const radiusScale = isHeavy ? CONFIG.MEDAL.HEAVY_RADIUS_SCALE : 1;
+    const thickScale = isHeavy ? CONFIG.MEDAL.HEAVY_THICKNESS_SCALE : 1;
+
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(params.x, params.y, params.z)
       .setCanSleep(true)
       .setLinearDamping(0.25)
       .setAngularDamping(0.45);
 
+    if (isHeavy) {
+      bodyDesc.setCcdEnabled(true);
+    }
     if (params.rot) {
       bodyDesc.setRotation(params.rot);
     }
@@ -130,12 +160,12 @@ export class MedalPool {
 
     const body = this.physics.world.createRigidBody(bodyDesc);
     const colliderDesc = RAPIER.ColliderDesc.cylinder(
-      CONFIG.MEDAL.THICKNESS / 2,
-      CONFIG.MEDAL.RADIUS
+      (CONFIG.MEDAL.THICKNESS * thickScale) / 2,
+      CONFIG.MEDAL.RADIUS * radiusScale
     )
-      .setMass(CONFIG.MEDAL.MASS)
-      .setFriction(CONFIG.MEDAL.FRICTION)
-      .setRestitution(CONFIG.MEDAL.RESTITUTION)
+      .setMass(CONFIG.MEDAL.MASS * (isHeavy ? CONFIG.MEDAL.HEAVY_MASS_SCALE : 1))
+      .setFriction(isHeavy ? CONFIG.MEDAL.HEAVY_FRICTION : CONFIG.MEDAL.FRICTION)
+      .setRestitution(isHeavy ? CONFIG.MEDAL.HEAVY_RESTITUTION : CONFIG.MEDAL.RESTITUTION)
       .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
     const collider = this.physics.world.createCollider(colliderDesc, body);
@@ -147,6 +177,23 @@ export class MedalPool {
     slot.colliderHandle = handle;
     slot.forceSync = true;
     slot.stuckSeconds = 0;
+    slot.betValue = betValue;
+    slot.isHeavy = isHeavy;
+    slot.scaleX = radiusScale;
+    slot.scaleY = thickScale;
+    slot.scaleZ = radiusScale;
+
+    const colorHex = isHeavy
+      ? CONFIG.MEDAL.COLOR_HEAVY
+      : betValue === 5
+        ? CONFIG.MEDAL.COLOR_X5
+        : betValue === 3
+          ? CONFIG.MEDAL.COLOR_X3
+          : CONFIG.MEDAL.COLOR_X1;
+    this.mesh.setColorAt(idx, this.tmpColor.setHex(colorHex));
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
 
     this.colliderToSlot.set(handle, idx);
     this.activeCount += 1;
@@ -236,15 +283,35 @@ export class MedalPool {
   }
 
   /**
+   * 指定コライダーハンドルのメダル刻印情報（BET倍率・ヘビー有無）を返す
+   */
+  public getMedalInfo(colliderHandle: number): MedalMetadata | null {
+    const idx = this.colliderToSlot.get(colliderHandle);
+    if (idx === undefined) return null;
+    const slot = this.slots[idx];
+    if (!slot.active) return null;
+    return { betValue: slot.betValue, isHeavy: slot.isHeavy };
+  }
+
+  /**
+   * コライダーハンドルを指定してメダルを回収し、刻印情報を返す（未存在時は null）
+   */
+  public despawnWithInfo(colliderHandle: number): MedalMetadata | null {
+    const idx = this.colliderToSlot.get(colliderHandle);
+    if (idx === undefined) {
+      return null;
+    }
+    const slot = this.slots[idx];
+    const info: MedalMetadata = { betValue: slot.betValue, isHeavy: slot.isHeavy };
+    this.despawnSlot(idx);
+    return info;
+  }
+
+  /**
    * コライダーハンドルを指定してメダルを回収（プール返却）する
    */
   public despawnByColliderHandle(colliderHandle: number): boolean {
-    const idx = this.colliderToSlot.get(colliderHandle);
-    if (idx === undefined) {
-      return false;
-    }
-    this.despawnSlot(idx);
-    return true;
+    return this.despawnWithInfo(colliderHandle) !== null;
   }
 
   /**
@@ -316,6 +383,109 @@ export class MedalPool {
   }
 
   /**
+   * チルト（台揺らし）スキル：下段メダルへ前方斜めインパルスと速度クランプを適用する
+   */
+  public applyTiltImpulse(): number {
+    let affected = 0;
+    for (let i = 0; i < this.capacity; i++) {
+      const slot = this.slots[i];
+      if (!slot.active || !slot.body) continue;
+      const pos = slot.body.translation();
+      if (pos.y >= 0.45) continue;
+
+      const m = slot.body.mass();
+      slot.body.wakeUp();
+      slot.body.applyImpulse(
+        {
+          x: (Math.random() - 0.5) * 0.08 * m,
+          y: 0.14 * m,
+          z: 0.42 * m,
+        },
+        true
+      );
+      clampRigidBodyVelocity(slot.body, {
+        maxSpeed: CONFIG.SKILLS.TILT_MAX_LINVEL,
+        maxUpVel: CONFIG.SKILLS.TILT_MAX_UP_VEL,
+      });
+      slot.forceSync = true;
+      affected += 1;
+    }
+    return affected;
+  }
+
+  /**
+   * ボムボール爆発：周囲半径内の下段メダルへ前方バイアス付き爆発インパルスと厳格クランプを適用する
+   */
+  public applyBombExplosion(originX: number, originZ: number): number {
+    let affected = 0;
+    const radius = CONFIG.BALL.BOMB_RADIUS;
+    const radiusSq = radius * radius;
+
+    for (let i = 0; i < this.capacity; i++) {
+      const slot = this.slots[i];
+      if (!slot.active || !slot.body) continue;
+      const pos = slot.body.translation();
+      if (pos.y >= 0.65) continue;
+
+      const dx = pos.x - originX;
+      const dz = pos.z - originZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > radiusSq) continue;
+
+      const dist = Math.sqrt(distSq);
+      const falloff = Math.max(0.28, 1 - dist / radius);
+      const dirX = dx * 0.45;
+      const dirY = 0.25;
+      const dirZ = Math.max(0.35, dz + 0.55);
+      const len = Math.hypot(dirX, dirY, dirZ) || 1;
+
+      const m = slot.body.mass();
+      const power = 3.2 * falloff * m;
+      slot.body.wakeUp();
+      slot.body.applyImpulse(
+        {
+          x: (dirX / len) * power,
+          y: (dirY / len) * power,
+          z: (dirZ / len) * power,
+        },
+        true
+      );
+      clampRigidBodyVelocity(slot.body, {
+        maxSpeed: CONFIG.BALL.BOMB_MAX_SPEED,
+        maxUpVel: CONFIG.BALL.BOMB_MAX_UP_VEL,
+        maxAbsX: CONFIG.BALL.BOMB_MAX_X_VEL,
+        minZ: 0.3,
+        maxZ: CONFIG.BALL.BOMB_MAX_Z_VEL,
+      });
+      slot.forceSync = true;
+      affected += 1;
+    }
+    return affected;
+  }
+
+  /**
+   * ガターシャッター展開中に境界上のメダルを内側へ穏やかに押し戻す
+   */
+  public nudgeMedalsInsideShutters(): void {
+    for (let i = 0; i < this.capacity; i++) {
+      const slot = this.slots[i];
+      if (!slot.active || !slot.body) continue;
+      const pos = slot.body.translation();
+      if (Math.abs(pos.x) > 1.56 && pos.y < 0.42 && pos.z > -0.28 && pos.z < 1.10) {
+        const inwardSign = pos.x > 0 ? -1 : 1;
+        const m = slot.body.mass();
+        slot.body.wakeUp();
+        slot.body.applyImpulse({ x: inwardSign * 0.22 * m, y: 0.05 * m, z: 0.06 * m }, true);
+        clampRigidBodyVelocity(slot.body, {
+          maxSpeed: 3.5,
+          maxUpVel: 1.2,
+        });
+        slot.forceSync = true;
+      }
+    }
+  }
+
+  /**
    * 物理剛体の現在姿勢を InstancedMesh へ同期する（スリープ剛体はスキップ）
    */
   public syncRender(): void {
@@ -333,7 +503,8 @@ export class MedalPool {
       const r = slot.body.rotation();
       this.tmpPos.set(t.x, t.y, t.z);
       this.tmpQuat.set(r.x, r.y, r.z, r.w);
-      this.tmpMatrix.compose(this.tmpPos, this.tmpQuat, this.scaleOne);
+      this.tmpScale.set(slot.scaleX, slot.scaleY, slot.scaleZ);
+      this.tmpMatrix.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
       this.mesh.setMatrixAt(i, this.tmpMatrix);
 
       slot.forceSync = false;
@@ -343,6 +514,19 @@ export class MedalPool {
     if (dirty) {
       this.mesh.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  /**
+   * 盤面上の全メダルを回収し、初期配置（120枚）へリセットする
+   */
+  public resetToInitialMedals(): void {
+    for (let i = 0; i < this.capacity; i++) {
+      if (this.slots[i].active) {
+        this.despawnSlot(i);
+      }
+    }
+    this.spawnInitialMedals();
+    this.syncRender();
   }
 
   /**

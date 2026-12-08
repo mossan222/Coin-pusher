@@ -2,7 +2,51 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../core/Config.ts';
 
 /** センサーゾーン種別 */
-export type ZoneType = 'win' | 'lost' | 'chucker';
+export type ZoneType = 'win' | 'lost' | 'chucker' | 'target_left' | 'target_right';
+
+export interface VelocityClampLimits {
+  readonly maxSpeed: number;
+  readonly maxUpVel?: number;
+  readonly maxAbsX?: number;
+  readonly minZ?: number;
+  readonly maxZ?: number;
+}
+
+/**
+ * Rapier 剛体の線形速度を安全な上限範囲内へクランプし、すり抜け・画面外飛散を防ぐ
+ */
+export function clampRigidBodyVelocity(
+  body: RAPIER.RigidBody,
+  limits: VelocityClampLimits
+): void {
+  const v = body.linvel();
+  let vx = v.x;
+  let vy = v.y;
+  let vz = v.z;
+
+  if (limits.maxAbsX !== undefined) {
+    vx = Math.max(-limits.maxAbsX, Math.min(limits.maxAbsX, vx));
+  }
+  if (limits.maxUpVel !== undefined && vy > limits.maxUpVel) {
+    vy = limits.maxUpVel;
+  }
+  if (limits.minZ !== undefined && vz < limits.minZ) {
+    vz = limits.minZ;
+  }
+  if (limits.maxZ !== undefined && vz > limits.maxZ) {
+    vz = limits.maxZ;
+  }
+
+  const speed = Math.hypot(vx, vy, vz);
+  if (speed > limits.maxSpeed && speed > 0.0001) {
+    const scale = limits.maxSpeed / speed;
+    vx *= scale;
+    vy *= scale;
+    vz *= scale;
+  }
+
+  body.setLinvel({ x: vx, y: vy, z: vz }, true);
+}
 
 export interface ZoneHitEvent {
   readonly targetColliderHandle: number;
@@ -44,6 +88,13 @@ export class PhysicsWorld {
    */
   public registerSensor(colliderHandle: number, zone: ZoneType): void {
     this.sensorMap.set(colliderHandle, zone);
+  }
+
+  /**
+   * センサーコライダーの登録を解除する
+   */
+  public unregisterSensor(colliderHandle: number): void {
+    this.sensorMap.delete(colliderHandle);
   }
 
   /**

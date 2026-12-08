@@ -43,6 +43,16 @@ export class ComboTracker {
   }
 
   /**
+   * コンボ数を即時リセットする
+   */
+  public reset(): void {
+    if (this.count === 0 && this.remainingWindowSec === 0) return;
+    this.count = 0;
+    this.remainingWindowSec = 0;
+    this.eventBus.emit('combo:updated', { count: 0, milestoneLabel: null });
+  }
+
+  /**
    * コンボ有効時間ウィンドウを経過時間で減算する
    */
   public update(dtSeconds: number): void {

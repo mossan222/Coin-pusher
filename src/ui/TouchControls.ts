@@ -1,11 +1,16 @@
 import { CONFIG } from '../core/Config.ts';
 
-export type DebugKey = '1' | '2' | '3' | '4' | '5' | '6';
+export type DebugKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '0';
 
 export interface TouchControlsOptions {
   target: HTMLElement;
   onAimChange: (x: number) => void;
-  onFire: (x: number) => void;
+  onFire: (x: number, isAuto: boolean) => void;
+  onFireHeavy?: (x: number) => void;
+  onCycleBet?: () => void;
+  onTriggerTilt?: () => void;
+  onTriggerGuard?: () => void;
+  onChargeProgress?: (ratio: number) => void;
   onUserInteract?: () => void;
   onDebugKey?: (key: DebugKey) => void;
   onToggleDebug?: () => void;
@@ -17,7 +22,12 @@ export interface TouchControlsOptions {
 export class TouchControls {
   private readonly target: HTMLElement;
   private readonly onAimChange: (x: number) => void;
-  private readonly onFire: (x: number) => void;
+  private readonly onFire: (x: number, isAuto: boolean) => void;
+  private readonly onFireHeavy?: (x: number) => void;
+  private readonly onCycleBet?: () => void;
+  private readonly onTriggerTilt?: () => void;
+  private readonly onTriggerGuard?: () => void;
+  private readonly onChargeProgress?: (ratio: number) => void;
   private readonly onUserInteract?: () => void;
   private readonly onDebugKey?: (key: DebugKey) => void;
   private readonly onToggleDebug?: () => void;
@@ -25,6 +35,9 @@ export class TouchControls {
   private aimX = 0;
   private isPointerDown = false;
   private isSpaceDown = false;
+  private isChargeKeyDown = false;
+  private isRightMouseCharging = false;
+  private chargeElapsedSec = 0;
   private moveLeft = false;
   private moveRight = false;
   private lastFireTimeMs = 0;
@@ -39,12 +52,18 @@ export class TouchControls {
     this.target = options.target;
     this.onAimChange = options.onAimChange;
     this.onFire = options.onFire;
+    this.onFireHeavy = options.onFireHeavy;
+    this.onCycleBet = options.onCycleBet;
+    this.onTriggerTilt = options.onTriggerTilt;
+    this.onTriggerGuard = options.onTriggerGuard;
+    this.onChargeProgress = options.onChargeProgress;
     this.onUserInteract = options.onUserInteract;
     this.onDebugKey = options.onDebugKey;
     this.onToggleDebug = options.onToggleDebug;
 
     this.target.addEventListener('pointerdown', this.handlePointerDown);
     this.target.addEventListener('pointermove', this.handlePointerMove);
+    this.target.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -80,6 +99,12 @@ export class TouchControls {
     if (blocked) {
       this.isPointerDown = false;
       this.isSpaceDown = false;
+      if (this.isChargeKeyDown || this.isRightMouseCharging) {
+        this.isChargeKeyDown = false;
+        this.isRightMouseCharging = false;
+        this.chargeElapsedSec = 0;
+        this.onChargeProgress?.(0);
+      }
     }
   }
 
@@ -108,25 +133,48 @@ export class TouchControls {
       this.setAimX(Math.sin(this.swingPhase) * 1.24);
     }
 
+    if (this.isChargeKeyDown || this.isRightMouseCharging) {
+      this.chargeElapsedSec += dtSeconds;
+      this.onChargeProgress?.(Math.min(1, this.chargeElapsedSec / CONFIG.MEDAL.HEAVY_CHARGE_SEC));
+    }
+
     if (
       (this.isPointerDown || this.isSpaceDown) &&
       nowMs - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS
     ) {
-      this.fireNow(nowMs);
+      this.fireNow(nowMs, false);
     } else if (
       this.autoDrop &&
       nowMs - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 1.45
     ) {
-      this.fireNow(nowMs);
+      this.fireNow(nowMs, true);
     }
   }
 
   /**
    * クレジット発射コールバックを呼び出す
    */
-  private fireNow(nowMs: number): void {
+  private fireNow(nowMs: number, isAuto: boolean): void {
     this.lastFireTimeMs = nowMs;
-    this.onFire(this.aimX);
+    this.onFire(this.aimX, isAuto);
+  }
+
+  private releaseChargeIfActive(): void {
+    if (!this.isChargeKeyDown && !this.isRightMouseCharging) return;
+    const charged = this.chargeElapsedSec >= CONFIG.MEDAL.HEAVY_CHARGE_SEC;
+    this.isChargeKeyDown = false;
+    this.isRightMouseCharging = false;
+    this.chargeElapsedSec = 0;
+    this.onChargeProgress?.(0);
+
+    if (this.inputBlocked) return;
+    const now = performance.now();
+    if (charged && this.onFireHeavy) {
+      this.lastFireTimeMs = now;
+      this.onFireHeavy(this.aimX);
+    } else if (now - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 0.6) {
+      this.fireNow(now, false);
+    }
   }
 
   /**
@@ -159,15 +207,28 @@ export class TouchControls {
     this.setAimX(worldX);
   }
 
+  private readonly handleContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+
   private readonly handlePointerDown = (e: PointerEvent): void => {
     this.onUserInteract?.();
     if (this.inputBlocked) return;
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      this.updateAimFromClientX(e.clientX);
+      if (!this.isRightMouseCharging) {
+        this.isRightMouseCharging = true;
+        this.chargeElapsedSec = 0;
+        this.onChargeProgress?.(0);
+      }
+      return;
+    }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     this.isPointerDown = true;
     this.updateAimFromClientX(e.clientX);
     const now = performance.now();
     if (now - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 0.6) {
-      this.fireNow(now);
+      this.fireNow(now, false);
     }
   };
 
@@ -178,7 +239,10 @@ export class TouchControls {
     }
   };
 
-  private readonly handlePointerUp = (): void => {
+  private readonly handlePointerUp = (e: PointerEvent): void => {
+    if (e.button === 2 || this.isRightMouseCharging) {
+      this.releaseChargeIfActive();
+    }
     this.isPointerDown = false;
   };
 
@@ -198,13 +262,25 @@ export class TouchControls {
       this.moveLeft = true;
     } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       this.moveRight = true;
+    } else if (e.code === 'KeyB' && !e.repeat) {
+      this.onCycleBet?.();
+    } else if (e.code === 'KeyT' && !e.repeat) {
+      this.onTriggerTilt?.();
+    } else if (e.code === 'KeyG' && !e.repeat) {
+      this.onTriggerGuard?.();
+    } else if (e.code === 'KeyC' && !e.repeat) {
+      if (!this.isChargeKeyDown) {
+        this.isChargeKeyDown = true;
+        this.chargeElapsedSec = 0;
+        this.onChargeProgress?.(0);
+      }
     } else if (e.code === 'Space') {
       e.preventDefault();
       if (!this.isSpaceDown) {
         this.isSpaceDown = true;
         const now = performance.now();
         if (now - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 0.6) {
-          this.fireNow(now);
+          this.fireNow(now, false);
         }
       }
     } else if (
@@ -215,7 +291,11 @@ export class TouchControls {
         e.key === '3' ||
         e.key === '4' ||
         e.key === '5' ||
-        e.key === '6')
+        e.key === '6' ||
+        e.key === '7' ||
+        e.key === '8' ||
+        e.key === '9' ||
+        e.key === '0')
     ) {
       this.onDebugKey?.(e.key);
     }
@@ -226,6 +306,8 @@ export class TouchControls {
       this.moveLeft = false;
     } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       this.moveRight = false;
+    } else if (e.code === 'KeyC') {
+      this.releaseChargeIfActive();
     } else if (e.code === 'Space') {
       this.isSpaceDown = false;
     }
@@ -237,6 +319,7 @@ export class TouchControls {
   public dispose(): void {
     this.target.removeEventListener('pointerdown', this.handlePointerDown);
     this.target.removeEventListener('pointermove', this.handlePointerMove);
+    this.target.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
     window.removeEventListener('keydown', this.handleKeyDown);

@@ -4,8 +4,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { CONFIG } from '../core/Config.ts';
-import type { QualityPreset } from '../core/GameState.ts';
+import { CONFIG, computeUpgradeEffects } from '../core/Config.ts';
+import type { QualityPreset, UpgradeLevels } from '../core/GameState.ts';
 import {
   AssetRegistry,
   type ArcadeEnvRefs,
@@ -35,6 +35,15 @@ export class SceneManager {
   private readonly arcadeEnv: ArcadeEnvRefs;
   private readonly pusherMesh: THREE.Group;
   private readonly shooterMesh: THREE.Group;
+  private readonly justGuideMesh: THREE.Mesh;
+  private readonly justGuideMat: THREE.MeshStandardMaterial;
+  private readonly shutterMeshes: THREE.Mesh[] = [];
+  private readonly shutterMat: THREE.MeshStandardMaterial;
+  private readonly gutterUpgradeMeshes: THREE.Mesh[] = [];
+  private readonly leftTargetRingMat: THREE.MeshStandardMaterial;
+  private readonly rightTargetRingMat: THREE.MeshStandardMaterial;
+  private readonly leftTargetDots: THREE.MeshStandardMaterial[] = [];
+  private readonly rightTargetDots: THREE.MeshStandardMaterial[] = [];
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
@@ -132,6 +141,82 @@ export class SceneManager {
     this.shooterMesh = this.assets.createShooterMesh();
     this.shooterMesh.position.set(0, CONFIG.CABINET.SHOOTER_Y, CONFIG.CABINET.SHOOTER_Z);
     this.scene.add(this.shooterMesh);
+
+    this.justGuideMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 2.0,
+      transparent: true,
+      opacity: 0.9,
+      roughness: 0.2,
+    });
+    this.justGuideMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.024, 10, 24),
+      this.justGuideMat
+    );
+    this.justGuideMesh.rotation.x = Math.PI / 2;
+    this.justGuideMesh.position.set(0, -0.18, 0.04);
+    this.justGuideMesh.visible = false;
+    this.shooterMesh.add(this.justGuideMesh);
+
+    // 左右ガターガード・ネオンシャッター表示メッシュ
+    this.shutterMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: new THREE.Color(0x00e5ff),
+      emissiveIntensity: 1.45,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.2,
+    });
+    const shutterGeo = new THREE.BoxGeometry(0.05, 0.36, 1.33);
+    for (const sign of [-1, 1] as const) {
+      const m = new THREE.Mesh(shutterGeo, this.shutterMat);
+      m.position.set(sign * CONFIG.CABINET.SIDE_WALL_X, -0.60, 0.415);
+      m.visible = false;
+      this.scene.add(m);
+      this.shutterMeshes.push(m);
+    }
+
+    // 筐体強化ショップ：ガター補助延長ガードメッシュ
+    const gutterUpgradeGeo = new THREE.BoxGeometry(0.05, 0.24, 1.0);
+    const gutterUpgradeMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: new THREE.Color(0x0ea5e9),
+      emissiveIntensity: 0.65,
+      metalness: 0.72,
+      roughness: 0.26,
+    });
+    for (const sign of [-1, 1] as const) {
+      const m = new THREE.Mesh(gutterUpgradeGeo, gutterUpgradeMat);
+      m.position.set(sign * CONFIG.CABINET.SIDE_WALL_X, 0.12, 0.25);
+      m.visible = false;
+      this.scene.add(m);
+      this.gutterUpgradeMeshes.push(m);
+    }
+
+    // 釘ゾーン左右ターゲット表示ユニット（バンパー＋5連進捗ドット）
+    this.leftTargetRingMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: new THREE.Color(0x06b6d4),
+      emissiveIntensity: 1.15,
+    });
+    this.rightTargetRingMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 1.15,
+    });
+    this.buildTargetVisual(
+      CONFIG.TARGETS.LEFT_POS,
+      this.leftTargetRingMat,
+      0x22d3ee,
+      this.leftTargetDots
+    );
+    this.buildTargetVisual(
+      CONFIG.TARGETS.RIGHT_POS,
+      this.rightTargetRingMat,
+      0xfbbf24,
+      this.rightTargetDots
+    );
 
     this.victoryParticles = new VictoryParticles(this.scene);
 
@@ -249,6 +334,116 @@ export class SceneManager {
    */
   public setShooterX(x: number): void {
     this.shooterMesh.position.x = x;
+  }
+
+  /**
+   * ジャスト投入タイミング発光ガイドの表示を切り替える
+   */
+  public setJustTimingActive(active: boolean): void {
+    this.justGuideMesh.visible = active;
+    if (active) {
+      this.justGuideMat.emissiveIntensity = 1.9 + 0.35 * Math.sin(performance.now() * 0.015);
+    }
+  }
+
+  /**
+   * 筐体強化ショップの見た目（チャッカー幅拡大・ガター補助レール）を同期する
+   */
+  public applyUpgrades(upgrades: UpgradeLevels): void {
+    const effects = computeUpgradeEffects(upgrades);
+    this.chucker.group.scale.x = effects.chuckerWidthScale;
+
+    const len = effects.gutterExtendMeters;
+    const showGutter = len > 0.001;
+    const signs = [-1, 1] as const;
+    for (let i = 0; i < this.gutterUpgradeMeshes.length; i++) {
+      const m = this.gutterUpgradeMeshes[i];
+      m.visible = showGutter;
+      if (showGutter) {
+        m.scale.set(1, 1, len);
+        m.position.set(signs[i] * CONFIG.CABINET.SIDE_WALL_X, 0.12, 0.25 + len / 2);
+      }
+    }
+  }
+
+  /**
+   * ガターガードシャッターの表示位置と点滅状態を同期する
+   */
+  public setGutterShutterVisual(yPos: number, active: boolean, warningBlink: boolean): void {
+    const visible = active || yPos > -0.45;
+    for (const mesh of this.shutterMeshes) {
+      mesh.position.y = yPos;
+      mesh.visible = visible;
+    }
+    if (visible) {
+      const blink = warningBlink ? 0.45 + 0.55 * Math.sin(performance.now() * 0.025) : 1.0;
+      this.shutterMat.emissiveIntensity = 1.45 * blink;
+      this.shutterMat.opacity = 0.72 * blink;
+    }
+  }
+
+  /**
+   * 左右ターゲットの命中インジケーター（0〜5）とバフ発光を更新する
+   */
+  public updateTargetVisuals(
+    leftHits: number,
+    leftBuffActive: boolean,
+    rightHits: number,
+    rightBuffActive: boolean
+  ): void {
+    const pulse = 1.4 + 0.65 * Math.sin(performance.now() * 0.012);
+    this.leftTargetRingMat.emissiveIntensity = leftBuffActive ? pulse : 0.95;
+    this.rightTargetRingMat.emissiveIntensity = rightBuffActive ? pulse : 0.95;
+
+    for (let i = 0; i < this.leftTargetDots.length; i++) {
+      const lit = leftBuffActive || i < leftHits;
+      this.leftTargetDots[i].emissiveIntensity = lit ? 1.8 : 0.12;
+      this.leftTargetDots[i].color.setHex(lit ? 0x67e8f9 : 0x334155);
+    }
+    for (let i = 0; i < this.rightTargetDots.length; i++) {
+      const lit = rightBuffActive || i < rightHits;
+      this.rightTargetDots[i].emissiveIntensity = lit ? 1.8 : 0.12;
+      this.rightTargetDots[i].color.setHex(lit ? 0xfde047 : 0x334155);
+    }
+  }
+
+  private buildTargetVisual(
+    pos: { readonly x: number; readonly y: number; readonly z: number },
+    ringMat: THREE.MeshStandardMaterial,
+    dotHex: number,
+    dotOut: THREE.MeshStandardMaterial[]
+  ): void {
+    const group = new THREE.Group();
+    group.position.set(pos.x, pos.y, pos.z);
+
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(CONFIG.TARGETS.BUMPER_RADIUS, CONFIG.TARGETS.BUMPER_RADIUS, 0.14, 20),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
+    );
+    body.rotation.x = Math.PI / 2;
+    group.add(body);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(CONFIG.TARGETS.BUMPER_RADIUS + 0.01, 0.022, 8, 24),
+      ringMat
+    );
+    ring.position.z = 0.075;
+    group.add(ring);
+
+    const dotGeo = new THREE.SphereGeometry(0.022, 8, 8);
+    for (let i = 0; i < CONFIG.TARGETS.HITS_FOR_BUFF; i++) {
+      const dotMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        emissive: new THREE.Color(dotHex),
+        emissiveIntensity: 0.12,
+      });
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.position.set((i - 2) * 0.06, CONFIG.TARGETS.BUMPER_RADIUS + 0.075, 0.07);
+      group.add(dot);
+      dotOut.push(dotMat);
+    }
+
+    this.scene.add(group);
   }
 
   /**

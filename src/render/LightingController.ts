@@ -8,7 +8,8 @@ export type LightingPreset =
   | 'BLACKOUT'
   | 'FEVER'
   | 'JACKPOT'
-  | 'ROULETTE';
+  | 'ROULETTE'
+  | 'TILT';
 
 export interface SceneLights {
   readonly scene: THREE.Scene;
@@ -29,6 +30,7 @@ export interface SceneLights {
 export class LightingController {
   private readonly lights: SceneLights;
   private preset: LightingPreset = 'NORMAL';
+  private reachTier: 'normal' | 'high' = 'normal';
   private feverActive = false;
   private elapsedSec = 0;
   private blackoutElapsedSec = 0;
@@ -49,6 +51,13 @@ export class LightingController {
     if (this.preset === 'NORMAL' || this.preset === 'FEVER') {
       this.preset = active ? 'FEVER' : 'NORMAL';
     }
+  }
+
+  /**
+   * リーチ演出の強弱（通常／強・確変）を設定する
+   */
+  public setReachTier(tier: 'normal' | 'high'): void {
+    this.reachTier = tier;
   }
 
   /**
@@ -174,24 +183,30 @@ export class LightingController {
       }
 
       case 'REACH': {
-        this.lights.scene.environmentIntensity = 0.16;
-        this.lights.hemi.intensity = 0.22;
-        this.lights.mainDir.intensity = 0.50;
-        this.lights.rimDir.intensity = 0.30;
-        this.lights.slotSpot.intensity = 0.85;
-        this.lights.rimDir.color.setHex(0x60a5fa);
-        this.lights.bloomPass.strength = 0.38;
+        const isHigh = this.reachTier === 'high';
+        this.lights.scene.environmentIntensity = isHigh ? 0.11 : 0.20;
+        this.lights.hemi.intensity = isHigh ? 0.14 : 0.26;
+        this.lights.mainDir.intensity = isHigh ? 0.32 : 0.58;
+        this.lights.rimDir.intensity = isHigh ? 0.42 : 0.30;
+        this.lights.slotSpot.intensity = isHigh ? 1.38 : 0.85;
+        this.lights.rimDir.color.setHex(
+          isHigh && this.feverActive ? 0xff4d94 : 0x60a5fa
+        );
+        this.lights.bloomPass.strength = isHigh ? 0.44 : 0.36;
 
-        const blink = 0.5 + 0.5 * Math.sin(t * 18.0);
-        const intensity = 1.30 + blink * 0.55;
+        const blinkSpeed = isHigh ? 24.0 : 16.0;
+        const blink = 0.5 + 0.5 * Math.sin(t * blinkSpeed);
+        const intensity = isHigh ? 1.45 + blink * 0.70 : 1.30 + blink * 0.50;
+        const evenHex = isHigh && this.feverActive ? 0xff2a85 : 0x38bdf8;
+        const oddHex = isHigh && this.feverActive ? 0xfde047 : 0xe0f2fe;
         this.lights.ledMaterials.forEach((mat, idx) => {
-          mat.emissive.setHex(idx % 2 === 0 ? 0x38bdf8 : 0xe0f2fe);
+          mat.emissive.setHex(idx % 2 === 0 ? evenHex : oddHex);
           mat.color.copy(mat.emissive);
           mat.emissiveIntensity = intensity;
         });
-        this.lights.rouletteLedRing.emissive.setHex(0x38bdf8);
-        this.lights.rouletteLedRing.emissiveIntensity = 0.95;
-        this.applyEnvEmissiveScale(0.5);
+        this.lights.rouletteLedRing.emissive.setHex(evenHex);
+        this.lights.rouletteLedRing.emissiveIntensity = isHigh ? 0.75 : 0.95;
+        this.applyEnvEmissiveScale(isHigh ? 0.24 : 0.55);
         break;
       }
 
@@ -242,6 +257,27 @@ export class LightingController {
         this.lights.rouletteLedRing.color.setHex(0xff2a85);
         this.lights.rouletteLedRing.emissiveIntensity = 1.0;
         this.applyEnvEmissiveScale(1.0);
+        break;
+      }
+
+      case 'TILT': {
+        const strobe = Math.sin(t * 24.0) > 0 ? 1.0 : 0.25;
+        this.lights.scene.environmentIntensity = 0.14;
+        this.lights.hemi.intensity = 0.18;
+        this.lights.mainDir.intensity = 0.35;
+        this.lights.rimDir.intensity = 0.75 * strobe;
+        this.lights.rimDir.color.setHex(0xef4444);
+        this.lights.slotSpot.intensity = 0.1;
+        this.lights.bloomPass.strength = 0.48 * strobe;
+
+        this.lights.ledMaterials.forEach((mat) => {
+          mat.emissive.setHex(0xef4444);
+          mat.color.setHex(0xef4444);
+          mat.emissiveIntensity = 1.95 * strobe;
+        });
+        this.lights.rouletteLedRing.emissive.setHex(0xef4444);
+        this.lights.rouletteLedRing.emissiveIntensity = 1.4 * strobe;
+        this.applyEnvEmissiveScale(0.35 * strobe);
         break;
       }
 

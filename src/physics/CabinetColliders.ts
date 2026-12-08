@@ -1,17 +1,31 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CONFIG } from '../core/Config.ts';
+import { CONFIG, computeUpgradeEffects } from '../core/Config.ts';
+import type { UpgradeLevels } from '../core/GameState.ts';
 import type { PhysicsWorld } from './PhysicsWorld.ts';
 
 /**
  * 筐体の静的コライダー、キネマティックプッシャー、および判定センサーを構築・駆動するクラス
  */
 export class CabinetColliders {
+  private readonly physics: PhysicsWorld;
   private readonly pusherBody: RAPIER.RigidBody;
+  private readonly shutterBodies: RAPIER.RigidBody[] = [];
+  private readonly gutterUpgradeFixedBody: RAPIER.RigidBody;
+  private chuckerCollider: RAPIER.Collider | null = null;
+  private gutterUpgradeColliders: RAPIER.Collider[] = [];
+  private pusherPhase = 0;
+  private pusherSpeedScale = 1;
+  private currentStroke: number = CONFIG.PUSHER.STROKE;
+  private lastPusherSin = 0;
 
   constructor(physics: PhysicsWorld) {
+    this.physics = physics;
     const world = physics.world;
     this.createStaticCabinet(world);
     this.createZoneSensors(physics);
+    this.createTargetBumpers(physics);
+    this.createGutterShutters(world);
+    this.gutterUpgradeFixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.pusherBody = this.createPusherBody(world, physics);
   }
 
@@ -151,6 +165,57 @@ export class CabinetColliders {
   }
 
   /**
+   * 釘ゾーン左右に狙い撃ちバンパー＆センサーを構築する
+   */
+  private createTargetBumpers(physics: PhysicsWorld): void {
+    const world = physics.world;
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const rotZ = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 };
+
+    const specs = [
+      { pos: CONFIG.TARGETS.LEFT_POS, zone: 'target_left' as const },
+      { pos: CONFIG.TARGETS.RIGHT_POS, zone: 'target_right' as const },
+    ];
+
+    for (const spec of specs) {
+      const bumperDesc = RAPIER.ColliderDesc.cylinder(0.09, CONFIG.TARGETS.BUMPER_RADIUS)
+        .setTranslation(spec.pos.x, spec.pos.y, spec.pos.z)
+        .setRotation(rotZ)
+        .setFriction(0.05)
+        .setRestitution(0.45);
+      world.createCollider(bumperDesc, body);
+
+      const sensorDesc = RAPIER.ColliderDesc.cylinder(0.14, CONFIG.TARGETS.SENSOR_RADIUS)
+        .setTranslation(spec.pos.x, spec.pos.y, spec.pos.z + 0.04)
+        .setRotation(rotZ)
+        .setSensor(true)
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+      const sensor = world.createCollider(sensorDesc, body);
+      physics.registerSensor(sensor.handle, spec.zone);
+    }
+  }
+
+  /**
+   * 左右ガター境界の昇降式キネマティック・シャッターを構築する
+   */
+  private createGutterShutters(world: RAPIER.World): void {
+    for (const sign of [-1, 1] as const) {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+          sign * CONFIG.CABINET.SIDE_WALL_X,
+          -0.60,
+          0.415
+        )
+      );
+      const colliderDesc = RAPIER.ColliderDesc.cuboid(0.05 / 2, 0.36 / 2, 1.33 / 2)
+        .setFriction(0.05)
+        .setRestitution(0.08);
+      world.createCollider(colliderDesc, body);
+      this.shutterBodies.push(body);
+    }
+  }
+
+  /**
    * 往復運動する上段プッシャー台のキネマティック剛体および追従チャッカーセンサーを生成する
    */
   private createPusherBody(world: RAPIER.World, physics: PhysicsWorld): RAPIER.RigidBody {
@@ -185,21 +250,101 @@ export class CabinetColliders {
 
     const chuckerCollider = world.createCollider(chuckerDesc, body);
     physics.registerSensor(chuckerCollider.handle, 'chucker');
+    this.chuckerCollider = chuckerCollider;
 
     return body;
   }
 
   /**
-   * 経過時間に基づいてプッシャーの次ステップ目標座標を更新し、最新Z中心座標を返す
+   * 筐体強化ショップのレベルに応じてチャッカー幅・プッシャー速度・ガター補助壁を更新する
    */
-  public updatePusher(elapsedSeconds: number): number {
-    const omega = (Math.PI * 2) / CONFIG.PUSHER.PERIOD;
-    const frontZ =
-      CONFIG.PUSHER.BASE_FRONT_Z +
-      (CONFIG.PUSHER.STROKE / 2) * Math.sin(omega * elapsedSeconds);
+  public applyUpgrades(upgrades: UpgradeLevels): void {
+    const effects = computeUpgradeEffects(upgrades);
+    this.pusherSpeedScale = effects.pusherSpeedScale;
+
+    if (this.chuckerCollider) {
+      this.physics.unregisterSensor(this.chuckerCollider.handle);
+      this.physics.world.removeCollider(this.chuckerCollider, false);
+      this.chuckerCollider = null;
+    }
+
+    const chuckerDesc = RAPIER.ColliderDesc.cuboid(
+      CONFIG.CHUCKER.SENSOR_HALF_WIDTH * effects.chuckerWidthScale,
+      CONFIG.CHUCKER.SENSOR_HALF_HEIGHT,
+      CONFIG.CHUCKER.SENSOR_HALF_DEPTH
+    )
+      .setTranslation(0, CONFIG.CHUCKER.LOCAL_Y, CONFIG.CHUCKER.LOCAL_Z)
+      .setSensor(true)
+      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+    const nextChucker = this.physics.world.createCollider(chuckerDesc, this.pusherBody);
+    this.physics.registerSensor(nextChucker.handle, 'chucker');
+    this.chuckerCollider = nextChucker;
+
+    for (const col of this.gutterUpgradeColliders) {
+      this.physics.world.removeCollider(col, false);
+    }
+    this.gutterUpgradeColliders = [];
+
+    if (effects.gutterExtendMeters > 0.001) {
+      const len = effects.gutterExtendMeters;
+      for (const sign of [-1, 1] as const) {
+        const desc = RAPIER.ColliderDesc.cuboid(0.025, 0.12, len / 2)
+          .setTranslation(sign * CONFIG.CABINET.SIDE_WALL_X, 0.12, 0.25 + len / 2)
+          .setFriction(0.08)
+          .setRestitution(0.12);
+        const col = this.physics.world.createCollider(desc, this.gutterUpgradeFixedBody);
+        this.gutterUpgradeColliders.push(col);
+      }
+    }
+  }
+
+  /**
+   * ガターシャッターの高さ位置（progress: 0=収納 .. 1=展開）を更新し、現在のY座標を返す
+   */
+  public updateGutterShutters(progress: number): number {
+    const clamped = Math.max(0, Math.min(1, progress));
+    const yPos = -0.60 + (0.17 - -0.60) * clamped;
+    const signs = [-1, 1] as const;
+    for (let i = 0; i < this.shutterBodies.length; i++) {
+      this.shutterBodies[i].setNextKinematicTranslation({
+        x: signs[i] * CONFIG.CABINET.SIDE_WALL_X,
+        y: yPos,
+        z: 0.415,
+      });
+    }
+    return yPos;
+  }
+
+  /**
+   * 固定タイムステップに基づいてプッシャーの次ステップ目標座標を更新し、最新Z中心座標を返す
+   */
+  public updatePusher(
+    fixedDt: number,
+    options?: { paused?: boolean; wideStroke?: boolean }
+  ): number {
+    if (!options?.paused) {
+      const omega = ((Math.PI * 2) / CONFIG.PUSHER.PERIOD) * this.pusherSpeedScale;
+      this.pusherPhase = (this.pusherPhase + omega * fixedDt) % (Math.PI * 2);
+    }
+
+    const targetStroke = options?.wideStroke
+      ? CONFIG.TARGETS.WIDE_PUSH_STROKE
+      : CONFIG.PUSHER.STROKE;
+    this.currentStroke += (targetStroke - this.currentStroke) * Math.min(1, fixedDt * 4.0);
+
+    const sinPhase = Math.sin(this.pusherPhase);
+    this.lastPusherSin = sinPhase;
+    const frontZ = CONFIG.PUSHER.BASE_FRONT_Z + (this.currentStroke / 2) * sinPhase;
     const centerZ = frontZ - CONFIG.PUSHER.DEPTH / 2;
 
     this.pusherBody.setNextKinematicTranslation({ x: 0, y: 0, z: centerZ });
     return centerZ;
+  }
+
+  /**
+   * プッシャーが最奥引き切り付近（ジャスト投入受付窓）かどうかを返す
+   */
+  public isJustTimingWindow(): boolean {
+    return this.lastPusherSin <= CONFIG.PUSHER.JUST_SIN_THRESHOLD;
   }
 }

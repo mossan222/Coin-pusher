@@ -1,9 +1,10 @@
-import { CONFIG } from '../core/Config.ts';
+import { CONFIG, type BetMultiplier } from '../core/Config.ts';
 import type { EventBus } from '../core/EventBus.ts';
 import type { GameState, SlotWinKind, StockColor } from '../core/GameState.ts';
 import { SLOT_SYMBOLS, type SlotSymbol, type SlotUnitRefs } from '../render/AssetRegistry.ts';
 
 type ReachType = 'none' | 'normal' | 'long' | 'sp_blackout';
+type StockLevel = 1 | 2 | 3 | 4;
 
 interface SpinOutcome {
   readonly symbols: [SlotSymbol, SlotSymbol, SlotSymbol];
@@ -12,11 +13,14 @@ interface SpinOutcome {
   readonly payout: number;
   readonly reachType: ReachType;
   readonly nextFever: boolean;
+  readonly betValue: BetMultiplier;
 }
 
 interface StockEntry {
-  readonly outcome: SpinOutcome;
-  readonly color: StockColor;
+  outcome: SpinOutcome;
+  color: StockColor;
+  level: StockLevel;
+  betValue: BetMultiplier;
 }
 
 type SlotInternalState =
@@ -47,6 +51,8 @@ export class SlotSystem {
   private centerStopped = false;
   private tickAccumulator = 0;
   private onReelTickCallback: (() => void) | null = null;
+  private debugReachHighNext = false;
+  private blueBallBuffTimerSec = 0;
 
   private readonly reelSpinning: [boolean, boolean, boolean] = [false, false, false];
   private readonly reelAngles: [number, number, number] = [0, 0, 0];
@@ -70,27 +76,92 @@ export class SlotSystem {
   }
 
   /**
-   * チャッカー通過時に保留ストックを追加する（最大8個、満タン時はボーナス）
+   * チャッカー通過時に保留ストックを追加する（最大8個、満タン時は既存保留を昇格）
    */
-  public handleChuckerPass(): void {
+  public handleChuckerPass(medalBetValue: BetMultiplier = 1): StockColor | null {
     if (this.stockQueue.length >= CONFIG.SLOT.MAX_STOCK) {
-      this.gameState.recordWin(CONFIG.SLOT.STOCK_FULL_BONUS);
+      const upgradeIdx = this.stockQueue.findIndex(
+        (item) => item.color === 'blue' || item.color === 'green' || item.color === 'red'
+      );
+
+      if (upgradeIdx >= 0) {
+        const entry = this.stockQueue[upgradeIdx];
+        const fromColor = entry.color;
+        const nextLevel: StockLevel =
+          fromColor === 'blue' ? 2 : fromColor === 'green' ? 3 : 4;
+        const toColor: StockColor =
+          nextLevel === 2 ? 'green' : nextLevel === 3 ? 'red' : 'gold';
+        const mergedBet = Math.max(entry.betValue, medalBetValue) as BetMultiplier;
+
+        entry.level = nextLevel;
+        entry.color = toColor;
+        entry.betValue = mergedBet;
+        entry.outcome = this.upgradeOutcome(
+          entry.outcome,
+          this.gameState.feverMode,
+          mergedBet,
+          nextLevel
+        );
+
+        this.syncStockState();
+        this.eventBus.emit('slot:stockUpgraded', {
+          index: upgradeIdx,
+          from: fromColor,
+          to: toColor,
+        });
+        this.eventBus.emit('chucker:hit', {
+          stockCount: this.stockQueue.length,
+          overflowBonus: 0,
+          upgradedTo: toColor,
+        });
+        return toColor;
+      }
+
+      // 全8個が gold / rainbow の場合のみ満タンボーナスを付与
+      const overflowBonus = CONFIG.SLOT.STOCK_FULL_BONUS_V2 * medalBetValue;
+      this.gameState.recordWin(overflowBonus);
       this.eventBus.emit('chucker:hit', {
         stockCount: this.stockQueue.length,
-        overflowBonus: CONFIG.SLOT.STOCK_FULL_BONUS,
+        overflowBonus,
+        upgradedTo: null,
       });
-      return;
+      return null;
     }
 
-    const outcome = this.rollOutcome(this.gameState.feverMode);
-    const color = this.pickStockColor(outcome);
-    this.stockQueue.push({ outcome, color });
+    const outcome = this.rollOutcome(this.gameState.feverMode, medalBetValue, 1);
+    const color = this.pickStockColor(outcome, 1);
+    this.stockQueue.push({
+      outcome,
+      color,
+      level: 1,
+      betValue: medalBetValue,
+    });
     this.syncStockState();
 
     this.eventBus.emit('chucker:hit', {
       stockCount: this.stockQueue.length,
       overflowBonus: 0,
+      upgradedTo: null,
     });
+    return null;
+  }
+
+  /**
+   * デバッグ用：保留を8個まで埋めて1段階昇格テストを実行する
+   */
+  public forceDebugStockUpgrade(): StockColor | null {
+    const bet = this.gameState.betMultiplier;
+    while (this.stockQueue.length < CONFIG.SLOT.MAX_STOCK) {
+      const outcome = this.rollOutcome(this.gameState.feverMode, bet, 1);
+      this.stockQueue.push({
+        outcome,
+        color: 'blue',
+        level: 1,
+        betValue: bet,
+      });
+    }
+    this.syncStockState();
+    return this.handleChuckerPass(bet);
   }
 
   /**
@@ -103,26 +174,131 @@ export class SlotSystem {
             symbols: ['3', '3', '3'],
             isWin: true,
             winKind: 'odd',
-            payout: CONFIG.SLOT.PAYOUT_ODD,
+            payout: CONFIG.SLOT.PAYOUT_ODD * this.gameState.betMultiplier,
             reachType: 'sp_blackout',
             nextFever: true,
+            betValue: this.gameState.betMultiplier,
           }
         : {
             symbols: ['2', '2', '2'],
             isWin: true,
             winKind: 'even',
-            payout: CONFIG.SLOT.PAYOUT_EVEN,
+            payout: CONFIG.SLOT.PAYOUT_EVEN * this.gameState.betMultiplier,
             reachType: 'normal',
             nextFever: false,
+            betValue: this.gameState.betMultiplier,
           };
 
     this.startSpinWithOutcome(outcome);
   }
 
   /**
+   * デバッグ用：リーチ注目カメラ強制テスト（通常リーチ ⇔ ロング強リーチを交互起動）
+   */
+  public forceDebugReachTest(): 'normal' | 'long' {
+    const useLong = this.debugReachHighNext;
+    this.debugReachHighNext = !this.debugReachHighNext;
+
+    const outcome: SpinOutcome = useLong
+      ? {
+          symbols: ['7', '1', '7'],
+          isWin: false,
+          winKind: null,
+          payout: 0,
+          reachType: 'long',
+          nextFever: this.gameState.feverMode,
+          betValue: this.gameState.betMultiplier,
+        }
+      : {
+          symbols: ['2', '5', '2'],
+          isWin: false,
+          winKind: null,
+          payout: 0,
+          reachType: 'normal',
+          nextFever: this.gameState.feverMode,
+          betValue: this.gameState.betMultiplier,
+        };
+
+    this.startSpinWithOutcome(outcome);
+    return useLong ? 'long' : 'normal';
+  }
+
+  /**
+   * スロット側ブラックアウト中の経過秒数を返す（非ブラックアウト時は null）
+   */
+  public getBlackoutElapsedSec(): number | null {
+    return this.state === 'BLACKOUT' ? this.stateTimer : null;
+  }
+
+  /**
+   * 青ボール効果：強制 red 保留の割り込み追加＋15秒間確変・当選率ブーストを発動する
+   */
+  public activateBlueBallBoost(durationSec: number = CONFIG.BALL.BLUE_BUFF_SEC): void {
+    const bet = this.gameState.betMultiplier;
+    const outcome = this.rollOutcome(this.gameState.feverMode, bet, 3);
+    this.stockQueue.unshift({
+      outcome,
+      color: 'red',
+      level: 3,
+      betValue: bet,
+    });
+    if (this.stockQueue.length > CONFIG.SLOT.MAX_STOCK) {
+      this.stockQueue.length = CONFIG.SLOT.MAX_STOCK;
+    }
+    this.blueBallBuffTimerSec = Math.max(this.blueBallBuffTimerSec, durationSec);
+    this.syncStockState();
+  }
+
+  /**
+   * 青ボールブーストの残り秒数を返す
+   */
+  public getBlueBuffRemainingSec(): number {
+    return this.blueBallBuffTimerSec;
+  }
+
+  /**
+   * 青ボールブーストをリセットする
+   */
+  public resetBlueBuff(): void {
+    this.blueBallBuffTimerSec = 0;
+  }
+
+  /**
+   * スロット回転中または保留が存在するか返す
+   */
+  public isBusy(): boolean {
+    return this.state !== 'IDLE' || this.stockQueue.length > 0;
+  }
+
+  /**
+   * モード切替時に保留・リール状態・バフを完全初期化する
+   */
+  public resetAll(): void {
+    this.stockQueue.length = 0;
+    this.state = 'IDLE';
+    this.stateTimer = 0;
+    this.currentOutcome = null;
+    this.leftStopped = false;
+    this.rightStopped = false;
+    this.centerStopped = false;
+    this.tickAccumulator = 0;
+    this.blueBallBuffTimerSec = 0;
+    this.reelSpinning[0] = false;
+    this.reelSpinning[1] = false;
+    this.reelSpinning[2] = false;
+    this.snapReelToSymbol(0, '1');
+    this.snapReelToSymbol(1, '2');
+    this.snapReelToSymbol(2, '3');
+    this.syncStockState();
+  }
+
+  /**
    * 毎フレーム更新：保留消費・リール回転・停止・リーチ・ブラックアウト進行
    */
   public update(dtSeconds: number): void {
+    if (this.blueBallBuffTimerSec > 0) {
+      this.blueBallBuffTimerSec = Math.max(0, this.blueBallBuffTimerSec - dtSeconds);
+    }
     if (this.state === 'IDLE') {
       const next = this.stockQueue.shift();
       if (next) {
@@ -176,6 +352,7 @@ export class SlotSystem {
           this.eventBus.emit('slot:reach', {
             reachType: reachKind,
             target: outcome.symbols[0],
+            isFever: this.gameState.feverMode,
           });
         }
       }
@@ -304,71 +481,163 @@ export class SlotSystem {
   }
 
   /**
-   * 通常時／確変時に応じたスロット抽選を実行する
+   * 既存保留の昇格時、当選済み保留をハズレへ降格させずに上位化する
    */
-  private rollOutcome(isFever: boolean): SpinOutcome {
-    const winRate = isFever ? CONFIG.SLOT.WIN_RATE_FEVER : CONFIG.SLOT.WIN_RATE_NORMAL;
+  private upgradeOutcome(
+    current: SpinOutcome,
+    isFever: boolean,
+    betValue: BetMultiplier,
+    nextLevel: StockLevel
+  ): SpinOutcome {
+    if (!current.isWin || !current.winKind) {
+      return this.rollOutcome(isFever, betValue, nextLevel);
+    }
+
+    let nextKind: SlotWinKind = current.winKind;
+    let nextSymbols: [SlotSymbol, SlotSymbol, SlotSymbol] = [...current.symbols];
+    let nextPayoutBase =
+      nextKind === 'seven'
+        ? CONFIG.SLOT.PAYOUT_SEVEN
+        : nextKind === 'odd'
+          ? CONFIG.SLOT.PAYOUT_ODD
+          : nextKind === 'ball'
+            ? CONFIG.SLOT.PAYOUT_BALL
+            : CONFIG.SLOT.PAYOUT_EVEN;
+    let nextFever = current.nextFever;
+    let nextReach: ReachType = current.reachType;
+
+    // すでに当たりなら恩恵を段階的に引き上げる（降格なし）
+    if (nextKind === 'even' && Math.random() < 0.5) {
+      nextKind = 'odd';
+      const sym = ODD_SYMBOLS[Math.floor(Math.random() * ODD_SYMBOLS.length)];
+      nextSymbols = [sym, sym, sym];
+      nextPayoutBase = CONFIG.SLOT.PAYOUT_ODD;
+      nextFever = true;
+    } else if (nextKind === 'odd' && nextLevel >= 4 && Math.random() < 0.35) {
+      nextKind = 'seven';
+      nextSymbols = ['7', '7', '7'];
+      nextPayoutBase = CONFIG.SLOT.PAYOUT_SEVEN;
+      nextFever = true;
+    }
+
+    if (nextLevel >= 4) {
+      nextReach = nextKind === 'seven' || nextKind === 'odd' ? 'sp_blackout' : 'long';
+    } else if (nextLevel >= 3 && nextReach === 'normal') {
+      nextReach = Math.random() < 0.5 ? 'sp_blackout' : 'long';
+    }
+
+    return {
+      symbols: nextSymbols,
+      isWin: true,
+      winKind: nextKind,
+      payout: nextPayoutBase * betValue,
+      reachType: nextReach,
+      nextFever,
+      betValue,
+    };
+  }
+
+  /**
+   * 通常時／確変時・BET倍率・保留レベルに応じたスロット抽選を実行する
+   */
+  private rollOutcome(
+    isFever: boolean,
+    betValue: BetMultiplier = 1,
+    stockLevel: StockLevel = 1
+  ): SpinOutcome {
+    const betRateFactor = betValue === 5 ? 1.3 : betValue === 3 ? 1.15 : 1.0;
+    const baseRate = isFever ? CONFIG.SLOT.WIN_RATE_FEVER : CONFIG.SLOT.WIN_RATE_NORMAL;
+    let winRate: number;
+    if (stockLevel >= 4) {
+      winRate = isFever ? 0.75 : 0.65;
+    } else if (stockLevel === 3) {
+      winRate = Math.min(isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 2.8 * betRateFactor);
+    } else if (stockLevel === 2) {
+      winRate = Math.min(isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 1.6 * betRateFactor);
+    } else {
+      winRate = Math.min(
+        isFever ? 0.45 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
+        baseRate * betRateFactor
+      );
+    }
+    if (this.blueBallBuffTimerSec > 0 && stockLevel < 4) {
+      winRate = Math.min(
+        isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
+        winRate + 0.10
+      );
+    }
+
     const hit = Math.random() < winRate;
 
     if (hit) {
       let winKind: SlotWinKind;
       let symbol: SlotSymbol;
-      let payout: number;
+      let basePayout: number;
       let nextFever = isFever;
 
       if (isFever) {
+        const blueKeepBonus = this.blueBallBuffTimerSec > 0 ? 0.08 : 0;
+        const keepRate = Math.min(
+          CONFIG.SLOT.MAX_FEVER_KEEP_RATE,
+          CONFIG.SLOT.FEVER_KEEP_RATE +
+            (betValue === 5 ? 0.08 : betValue === 3 ? 0.04 : 0) +
+            blueKeepBonus
+        );
         const r = Math.random();
-        if (r < 0.58) {
+        if (r < keepRate * 0.78) {
           winKind = 'odd';
           symbol = ODD_SYMBOLS[Math.floor(Math.random() * ODD_SYMBOLS.length)];
-          payout = CONFIG.SLOT.PAYOUT_ODD;
+          basePayout = CONFIG.SLOT.PAYOUT_ODD;
           nextFever = true;
-        } else if (r < 0.68) {
+        } else if (r < keepRate * 0.93) {
           winKind = 'seven';
           symbol = '7';
-          payout = CONFIG.SLOT.PAYOUT_SEVEN;
+          basePayout = CONFIG.SLOT.PAYOUT_SEVEN;
           nextFever = true;
-        } else if (r < 0.72) {
+        } else if (r < keepRate) {
           winKind = 'ball';
           symbol = 'BALL';
-          payout = CONFIG.SLOT.PAYOUT_BALL;
+          basePayout = CONFIG.SLOT.PAYOUT_BALL;
           nextFever = true;
         } else {
           winKind = 'even';
           symbol = EVEN_SYMBOLS[Math.floor(Math.random() * EVEN_SYMBOLS.length)];
-          payout = CONFIG.SLOT.PAYOUT_EVEN;
+          basePayout = CONFIG.SLOT.PAYOUT_EVEN;
           nextFever = false;
         }
       } else {
         const r = Math.random();
-        if (r < 0.55) {
+        const evenThreshold = stockLevel >= 4 ? 0.35 : 0.55;
+        const oddThreshold = stockLevel >= 4 ? 0.78 : 0.85;
+        const ballThreshold = stockLevel >= 4 ? 0.92 : 0.97;
+        if (r < evenThreshold) {
           winKind = 'even';
           symbol = EVEN_SYMBOLS[Math.floor(Math.random() * EVEN_SYMBOLS.length)];
-          payout = CONFIG.SLOT.PAYOUT_EVEN;
+          basePayout = CONFIG.SLOT.PAYOUT_EVEN;
           nextFever = false;
-        } else if (r < 0.85) {
+        } else if (r < oddThreshold) {
           winKind = 'odd';
           symbol = ODD_SYMBOLS[Math.floor(Math.random() * ODD_SYMBOLS.length)];
-          payout = CONFIG.SLOT.PAYOUT_ODD;
+          basePayout = CONFIG.SLOT.PAYOUT_ODD;
           nextFever = true;
-        } else if (r < 0.97) {
+        } else if (r < ballThreshold) {
           winKind = 'ball';
           symbol = 'BALL';
-          payout = CONFIG.SLOT.PAYOUT_BALL;
+          basePayout = CONFIG.SLOT.PAYOUT_BALL;
           nextFever = false;
         } else {
           winKind = 'seven';
           symbol = '7';
-          payout = CONFIG.SLOT.PAYOUT_SEVEN;
+          basePayout = CONFIG.SLOT.PAYOUT_SEVEN;
           nextFever = true;
         }
       }
 
       let reachType: ReachType = 'normal';
       const reachRoll = Math.random();
-      if (winKind === 'seven' || (winKind === 'odd' && reachRoll < 0.5)) {
+      if (winKind === 'seven' || (winKind === 'odd' && (reachRoll < 0.5 || stockLevel >= 3))) {
         reachType = 'sp_blackout';
-      } else if (reachRoll < 0.55) {
+      } else if (reachRoll < 0.55 || stockLevel >= 3) {
         reachType = 'long';
       }
 
@@ -376,14 +645,16 @@ export class SlotSystem {
         symbols: [symbol, symbol, symbol],
         isWin: true,
         winKind,
-        payout,
+        payout: basePayout * betValue,
         reachType,
         nextFever,
+        betValue,
       };
     }
 
-    // ハズレ時のリーチ有無（約22%でリーチハズレ）
-    if (Math.random() < 0.22) {
+    // ハズレ時のリーチ有無（金保留なら必ず強リーチ）
+    const reachLoseChance = stockLevel >= 4 ? 1.0 : stockLevel === 3 ? 0.55 : stockLevel === 2 ? 0.35 : 0.22;
+    if (Math.random() < reachLoseChance) {
       const target = SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)];
       let center = target;
       while (center === target) {
@@ -394,8 +665,9 @@ export class SlotSystem {
         isWin: false,
         winKind: null,
         payout: 0,
-        reachType: Math.random() < 0.35 ? 'long' : 'normal',
+        reachType: stockLevel >= 4 || Math.random() < 0.35 ? 'long' : 'normal',
         nextFever: isFever,
+        betValue,
       };
     }
 
@@ -413,13 +685,15 @@ export class SlotSystem {
       payout: 0,
       reachType: 'none',
       nextFever: isFever,
+      betValue,
     };
   }
 
   /**
-   * 抽選結果に応じた保留ランプの先読み期待度色を決定する
+   * 抽選結果・保留レベルに応じた保留ランプの表示色を決定する
    */
-  private pickStockColor(outcome: SpinOutcome): StockColor {
+  private pickStockColor(outcome: SpinOutcome, stockLevel: StockLevel): StockColor {
+    if (stockLevel >= 4) return 'gold';
     if (outcome.isWin) {
       if (outcome.winKind === 'seven' || outcome.reachType === 'sp_blackout') {
         return Math.random() < 0.75 ? 'rainbow' : 'red';
