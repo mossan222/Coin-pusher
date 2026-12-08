@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DaipanPower } from '../core/Config.ts';
 
 interface ParticleSlot {
   active: boolean;
@@ -33,6 +34,13 @@ const EXPLOSION_PALETTE = [
   new THREE.Color(0xf97316),
   new THREE.Color(0xfde047),
   new THREE.Color(0xef4444),
+];
+
+const DAIPAN_SPARK_PALETTE = [
+  new THREE.Color(0x38bdf8),
+  new THREE.Color(0xfb923c),
+  new THREE.Color(0xfde047),
+  new THREE.Color(0xffffff),
 ];
 
 /**
@@ -162,6 +170,49 @@ export class VictoryParticles {
       s.vrz = (Math.random() - 0.5) * 16;
       s.phase = Math.random() * Math.PI * 2;
       this.mesh.setColorAt(i, EXPLOSION_PALETTE[i % EXPLOSION_PALETTE.length]);
+      spawned += 1;
+    }
+    if (spawned > 0 && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /**
+   * 台パンヒット時の衝撃火花スパークを放射状に放出する（既存 InstancedMesh を共有）
+   */
+  public burstDaipanSpark(
+    originX: number,
+    originY: number,
+    originZ: number,
+    power: DaipanPower
+  ): void {
+    if (!this.enabled) return;
+    const count = power === 'heavy' ? 36 : 18;
+    const speedBase = power === 'heavy' ? 2.6 : 1.7;
+    let spawned = 0;
+    for (let i = 0; i < this.capacity && spawned < count; i++) {
+      const s = this.slots[i];
+      if (s.active) continue;
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = speedBase + Math.random() * 2.2;
+      s.active = true;
+      s.life = 0;
+      s.maxLife = 0.35 + Math.random() * 0.25;
+      s.x = originX + (Math.random() - 0.5) * 0.24;
+      s.y = originY;
+      s.z = originZ + (Math.random() - 0.5) * 0.16;
+      s.vx = Math.cos(angle) * speed;
+      s.vy = 1.8 + Math.random() * 2.4;
+      s.vz = Math.sin(angle) * speed * 0.85;
+      s.rx = Math.random() * Math.PI * 2;
+      s.ry = Math.random() * Math.PI * 2;
+      s.rz = Math.random() * Math.PI * 2;
+      s.vrx = (Math.random() - 0.5) * 18;
+      s.vry = (Math.random() - 0.5) * 18;
+      s.vrz = (Math.random() - 0.5) * 18;
+      s.phase = Math.random() * Math.PI * 2;
+      this.mesh.setColorAt(i, DAIPAN_SPARK_PALETTE[i % DAIPAN_SPARK_PALETTE.length]);
       spawned += 1;
     }
     if (spawned > 0 && this.mesh.instanceColor) {

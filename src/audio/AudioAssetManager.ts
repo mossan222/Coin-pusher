@@ -11,7 +11,8 @@ export type SeAssetKey =
   | 'se_slot_spin'
   | 'se_slot_stop'
   | 'se_blackout'
-  | 'se_fanfare';
+  | 'se_fanfare'
+  | 'se_daipan';
 
 export type AudioAssetKey = BgmAssetKey | SeAssetKey;
 

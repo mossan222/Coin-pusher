@@ -18,6 +18,7 @@ const AUDIO_ASSET_KEYS = [
   'se_slot_stop',
   'se_blackout',
   'se_fanfare',
+  'se_daipan',
 ] as const;
 
 const AUDIO_EXTS = ['.mp3', '.ogg'] as const;

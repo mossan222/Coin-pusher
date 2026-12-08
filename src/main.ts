@@ -5,6 +5,7 @@ import {
   CONFIG,
   computeUpgradeEffects,
   type BetMultiplier,
+  type DaipanPower,
 } from './core/Config.ts';
 import { EventBus } from './core/EventBus.ts';
 import { GameState, type FreeModeSnapshot, type QualityPreset } from './core/GameState.ts';
@@ -208,6 +209,7 @@ async function bootstrap(): Promise<void> {
     leftBuffSec = 0;
     rightBuffSec = 0;
     winFractionBuffer = 0;
+    fpArmsController.setTiltPenaltyActive(false);
     lastLeftTargetMs = 0;
     lastRightTargetMs = 0;
     hitLeftTargetHandles.clear();
@@ -337,32 +339,55 @@ async function bootstrap(): Promise<void> {
     hud.showBanner('🛡️ ガターガード発動！', 'reach', 1.4);
   };
 
-  const triggerTiltSkill = (debugHeatBoost?: number): void => {
-    soundEngine.unlock();
-    if (tiltPenaltySec > 0) return;
-
-    if (debugHeatBoost === undefined) {
-      if (tiltCooldownSec > 0) return;
-      const effects = computeUpgradeEffects(gameState.upgrades);
-      tiltCooldownSec = CONFIG.SKILLS.TILT_COOLDOWN_SEC;
-      medalPool.applyTiltImpulse();
-      jackpotSystem.applyTiltImpulseToBalls();
-      sceneManager.cameraDirector.triggerCameraShake(0.11, 280);
-      haptics.vibrate('tiltNudge');
-      soundEngine.playTiltNudge();
-      tiltHeat = Math.min(100, tiltHeat + effects.tiltHeatPerUse);
-    } else {
-      tiltHeat = Math.min(100, tiltHeat + debugHeatBoost);
-    }
-
+  const applyTiltHeatAndCheckPenalty = (deltaHeat: number): void => {
+    tiltHeat = Math.min(100, tiltHeat + deltaHeat);
     if (tiltHeat >= 100) {
       tiltHeat = 100;
       tiltPenaltySec = CONFIG.SKILLS.TILT_PENALTY_SEC;
+      hud.triggerScreenFlash('red');
       sceneManager.lighting.setPreset('TILT');
       soundEngine.playTiltAlarm();
       haptics.vibrate('tiltPenalty');
-      hud.showBanner('⚠️ TILT！ ペナルティ中（6s）', 'seven', 2.4);
+      fpArmsController.setTiltPenaltyActive(true);
+      hud.showBanner('⚠️ 台パン禁止！ TILT発生（6s）', 'seven', 2.6);
     }
+  };
+
+  const executeDaipanImpact = (power: DaipanPower): void => {
+    const effects = computeUpgradeEffects(gameState.upgrades);
+    medalPool.applyTiltImpulse(power);
+    jackpotSystem.applyTiltImpulseToBalls(power);
+    if (power === 'heavy') {
+      sceneManager.cameraDirector.triggerCameraShake(0.19, 380, { exponent: 1.8 });
+      haptics.vibrate('daipanHeavy');
+    } else {
+      sceneManager.cameraDirector.triggerCameraShake(0.12, 280);
+      haptics.vibrate('daipanLight');
+    }
+    soundEngine.playDaipan(power);
+    const impactX = controls.getAimX() * 0.45;
+    sceneManager.triggerDaipanShockwave(impactX, power);
+    sceneManager.victoryParticles.burstDaipanSpark(impactX, 0.14, 1.06, power);
+
+    const heatAdd = power === 'heavy' ? effects.tiltHeatHeavy : effects.tiltHeatLight;
+    applyTiltHeatAndCheckPenalty(heatAdd);
+  };
+
+  const triggerDaipanSkill = (
+    power: DaipanPower,
+    options?: { debugHeatBoost?: number; ignoreCooldown?: boolean }
+  ): void => {
+    soundEngine.unlock();
+    if (tiltPenaltySec > 0) return;
+
+    if (options?.debugHeatBoost !== undefined) {
+      applyTiltHeatAndCheckPenalty(options.debugHeatBoost);
+      return;
+    }
+
+    if (!options?.ignoreCooldown && tiltCooldownSec > 0) return;
+    tiltCooldownSec = CONFIG.SKILLS.TILT_COOLDOWN_SEC;
+    fpArmsController.triggerDaipan(power);
   };
 
   const triggerTargetHit = (side: 'left' | 'right', instant = false): void => {
@@ -525,7 +550,11 @@ async function bootstrap(): Promise<void> {
       jackpotSystem.spawnDebugBallOfType('bomb');
       hud.spawnFloatingGain('ボムボール出現!');
     } else if (action === 'tilt_heat') {
-      triggerTiltSkill(40);
+      triggerDaipanSkill('light', { debugHeatBoost: 40 });
+    } else if (action === 'daipan_light') {
+      triggerDaipanSkill('light', { ignoreCooldown: true });
+    } else if (action === 'daipan_heavy') {
+      triggerDaipanSkill('heavy', { ignoreCooldown: true });
     } else if (action === 'target_left') {
       triggerTargetHit('left', true);
     } else if (action === 'target_right') {
@@ -618,8 +647,8 @@ async function bootstrap(): Promise<void> {
     onCycleBet: () => {
       cycleBetMultiplier();
     },
-    onTriggerTilt: () => {
-      triggerTiltSkill();
+    onTriggerDaipan: (power) => {
+      triggerDaipanSkill(power);
     },
     onTriggerGuard: () => {
       triggerGuardSkill();
@@ -710,6 +739,7 @@ async function bootstrap(): Promise<void> {
       leftBuffSec = 0;
       rightBuffSec = 0;
       winFractionBuffer = 0;
+      fpArmsController.setTiltPenaltyActive(false);
       slotSystem.resetBlueBuff();
       applyAllUpgrades();
       freeSnapshot = gameState.captureFreeSnapshot();
@@ -780,8 +810,11 @@ async function bootstrap(): Promise<void> {
     onCycleBet: () => {
       cycleBetMultiplier();
     },
-    onTriggerTilt: () => {
-      triggerTiltSkill();
+    onTriggerDaipan: (power) => {
+      triggerDaipanSkill(power);
+    },
+    onDaipanChargeProgress: (ratio) => {
+      hud.setDaipanChargeProgress(ratio);
     },
     onTriggerGuard: () => {
       triggerGuardSkill();
@@ -795,6 +828,10 @@ async function bootstrap(): Promise<void> {
     onToggleDebug: () => {
       toggleDebugMode();
     },
+  });
+
+  fpArmsController.setDaipanImpactHandler((power) => {
+    executeDaipanImpact(power);
   });
 
   controls.setDebugEnabled(debugMode);
@@ -1413,6 +1450,7 @@ async function bootstrap(): Promise<void> {
 
     sceneManager.lighting.update(dtSec);
     sceneManager.victoryParticles.update(dtSec);
+    sceneManager.updateEffects(dtSec);
 
     if (avalancheCamTimerSec > 0) {
       avalancheCamTimerSec -= dtSec;
@@ -1472,7 +1510,13 @@ async function bootstrap(): Promise<void> {
       gameState.betMultiplier,
       gameState.credits >= gameState.betMultiplier
     );
+    const canChargeDaipan =
+      tiltPenaltySec <= 0 && tiltCooldownSec <= 0 && !titleOverlay.isVisible();
+    fpArmsController.setTiltPenaltyActive(tiltPenaltySec > 0);
     fpArmsController.setChargeRatio(hud.getEffectiveChargeRatio());
+    fpArmsController.setDaipanChargeRatio(
+      canChargeDaipan ? hud.getEffectiveDaipanChargeRatio() : 0
+    );
     fpArmsController.update(dtSec, sceneManager.cameraDirector.getEffectiveMode());
 
     // ルーレット演出完了後に上部左右ホッパーから大量メダルを分散放出（上限到達時は直接加算）

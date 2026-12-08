@@ -75,32 +75,32 @@
 
 > 既存チルト機能を「台パン」として昇華させ、拳ヒットフレームに物理・振動・SE・衝撃波を 1 フレーム誤差なく同期させる。
 
-- [ ] [AI] オーディオ（`se_daipan` 対応＋重低音シンセ）＆ バイブレーション拡張
+- [x] [AI] オーディオ（`se_daipan` 対応＋重低音シンセ）＆ バイブレーション拡張
   - 対象ファイル: `vite.config.ts`, `src/audio/AudioAssetManager.ts`, `src/audio/SoundEngine.ts`, `src/core/HapticsManager.ts`
   - 完了条件:
     - `AUDIO_ASSET_KEYS` と `SeAssetKey` に `'se_daipan'` が追加され、外部音源配置時は自動トリミング＆ノーマライズ再生、未配置時は重厚な打撃＋筐体共鳴 Web Audio シンセが鳴る。
     - `HapticsManager` に `daipanLight` / `daipanHeavy` パターンが追加される。
 
-- [ ] [AI] 衝撃波リング・火花パーティクル・強弱物理インパルス＆速度安全クランプ実装
+- [x] [AI] 衝撃波リング・火花パーティクル・強弱物理インパルス＆速度安全クランプ実装
   - 対象ファイル: `src/render/SceneManager.ts`, `src/render/VictoryParticles.ts`, `src/physics/MedalPool.ts`, `src/game/JackpotSystem.ts`, `src/core/Config.ts`
   - 完了条件:
     - `applyTiltImpulse(powerScale)` が軽（`1.0x`, 上限 `4.2 m/s`）と強（`1.45x`, 上限 `4.8 m/s`）の安全クランプ付きインパルスを適用できる。
     - `SceneManager` の衝撃波リング拡張と `VictoryParticles.burstDaipanSpark()` が手前縁座標から発火し、1 ドローコール／軽量を維持する。
 
-- [ ] [AI] 台パンモーション（軽短押し／強長押し）・ヒットフレーム 1F 同期・TILT 連動演出実装
+- [x] [AI] 台パンモーション（軽短押し／強長押し）・ヒットフレーム 1F 同期・TILT 連動演出実装
   - 対象ファイル: `src/game/FirstPersonArmsController.ts`, `src/ui/HudOverlay.ts`, `src/ui/TouchControls.ts`, `src/main.ts`
   - 完了条件:
     - スキルバー `👊台パン`（スマホ `👊叩`）および `T` キーの短押し（軽）／`0.40s` 長押し解放（強）で `DAIPAN_LIGHT` / `DAIPAN_CHARGE` / `DAIPAN_HEAVY` が再生される。
     - ヒットフレームコールバック `onDaipanImpact(power)` にて、物理・シェイク・バイブ・SE・衝撃波＆火花が 1 フレームのズレなく同時発火する（アーム OFF 時は即発火）。
     - 警戒 `100%` 到達時に赤画面フラッシュ＋赤警告照明＋「`⚠️ 台パン禁止！ TILT発生（6s）`」テロップ＋腕 `TILT_RECOIL` 退避＋ 6 秒ペナルティが作動する。
 
-- [ ] [AI] ヘルプ／ガイド更新 ＆ デバッグ `[P]軽台パン` / `[P2]強台パン` 追加
+- [x] [AI] ヘルプ／ガイド更新 ＆ デバッグ `[P]軽台パン` / `[P2]強台パン` 追加
   - 対象ファイル: `src/ui/HelpModal.ts`, `src/ui/TutorialOverlay.ts`, `src/ui/HudOverlay.ts`, `src/main.ts`
   - 完了条件:
     - `HelpModal`「スキル・強化」およびショートカット表に台パン（短押し／長押し・警戒ペナルティ）が記載される。
     - デバッグ `[v2ギミック]` タブから軽／強台パンの単体テストと腕表示切替が行える。
 
-- [ ] [確認] Phase 3 最終総合動作確認 ＆ `v2.7.0` バージョン更新
+- [x] [確認] Phase 3 最終総合動作確認 ＆ `v2.7.0` バージョン更新
   - 対象ファイル: `package.json`, `public/sw.js`, `TASKS_first_person.md`
   - 完了条件:
     - PC 横（1280×720）とスマホ縦（390×844）で全モーション（投入・連打・ヘビー・軽/強台パン・演出退避・TILT赤フラッシュ・3分間チャレンジでの公平稼働）が 60fps ＆ コンソールエラー 0 件で動作することを確認する。

@@ -124,8 +124,8 @@ export class TutorialOverlay {
         },
       },
       {
-        title: '強化ショップ・チャレンジ・ヘルプ',
-        body: '右上の「🏪」から筐体を強化でき（フリー専用）、タイトルからは「⏱️ 3分間チャレンジ」にも挑めます。詳細な操作やルールは「?」や「⚙️」からいつでも確認できます！',
+        title: '台パン・強化ショップ・チャレンジ',
+        body: '手前の 👊 台パン（短押し軽／0.4秒長押し強・Tキー）で縁のメダルを押し出せます（警戒100%でTILT注意！）。右上の「🏪」から筐体を強化でき、タイトルからは「⏱️ 3分間チャレンジ」にも挑めます。詳細は「?」からいつでも確認できます！',
         getTargetRect: (cr) =>
           measureSelectorRect(this.container, cr, '[data-hud="top-actions"]', {
             left: Math.max(12, cr.width - 140),

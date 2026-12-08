@@ -1,4 +1,4 @@
-import { CONFIG } from '../core/Config.ts';
+import { CONFIG, type DaipanPower } from '../core/Config.ts';
 
 export type DebugKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '0';
 
@@ -8,7 +8,8 @@ export interface TouchControlsOptions {
   onFire: (x: number, isAuto: boolean) => void;
   onFireHeavy?: (x: number) => void;
   onCycleBet?: () => void;
-  onTriggerTilt?: () => void;
+  onTriggerDaipan?: (power: DaipanPower) => void;
+  onDaipanChargeProgress?: (ratio: number) => void;
   onTriggerGuard?: () => void;
   onChargeProgress?: (ratio: number) => void;
   onUserInteract?: () => void;
@@ -25,7 +26,8 @@ export class TouchControls {
   private readonly onFire: (x: number, isAuto: boolean) => void;
   private readonly onFireHeavy?: (x: number) => void;
   private readonly onCycleBet?: () => void;
-  private readonly onTriggerTilt?: () => void;
+  private readonly onTriggerDaipan?: (power: DaipanPower) => void;
+  private readonly onDaipanChargeProgress?: (ratio: number) => void;
   private readonly onTriggerGuard?: () => void;
   private readonly onChargeProgress?: (ratio: number) => void;
   private readonly onUserInteract?: () => void;
@@ -38,6 +40,8 @@ export class TouchControls {
   private isChargeKeyDown = false;
   private isRightMouseCharging = false;
   private chargeElapsedSec = 0;
+  private isDaipanKeyDown = false;
+  private daipanChargeElapsedSec = 0;
   private moveLeft = false;
   private moveRight = false;
   private lastFireTimeMs = 0;
@@ -54,7 +58,8 @@ export class TouchControls {
     this.onFire = options.onFire;
     this.onFireHeavy = options.onFireHeavy;
     this.onCycleBet = options.onCycleBet;
-    this.onTriggerTilt = options.onTriggerTilt;
+    this.onTriggerDaipan = options.onTriggerDaipan;
+    this.onDaipanChargeProgress = options.onDaipanChargeProgress;
     this.onTriggerGuard = options.onTriggerGuard;
     this.onChargeProgress = options.onChargeProgress;
     this.onUserInteract = options.onUserInteract;
@@ -105,6 +110,11 @@ export class TouchControls {
         this.chargeElapsedSec = 0;
         this.onChargeProgress?.(0);
       }
+      if (this.isDaipanKeyDown) {
+        this.isDaipanKeyDown = false;
+        this.daipanChargeElapsedSec = 0;
+        this.onDaipanChargeProgress?.(0);
+      }
     }
   }
 
@@ -136,6 +146,13 @@ export class TouchControls {
     if (this.isChargeKeyDown || this.isRightMouseCharging) {
       this.chargeElapsedSec += dtSeconds;
       this.onChargeProgress?.(Math.min(1, this.chargeElapsedSec / CONFIG.MEDAL.HEAVY_CHARGE_SEC));
+    }
+
+    if (this.isDaipanKeyDown) {
+      this.daipanChargeElapsedSec += dtSeconds;
+      this.onDaipanChargeProgress?.(
+        Math.min(1, this.daipanChargeElapsedSec / CONFIG.SKILLS.DAIPAN_CHARGE_SEC)
+      );
     }
 
     if (
@@ -175,6 +192,17 @@ export class TouchControls {
     } else if (now - this.lastFireTimeMs >= CONFIG.CABINET.FIRE_COOLDOWN_MS * 0.6) {
       this.fireNow(now, false);
     }
+  }
+
+  private releaseDaipanKeyIfActive(): void {
+    if (!this.isDaipanKeyDown) return;
+    const isHeavy = this.daipanChargeElapsedSec >= CONFIG.SKILLS.DAIPAN_CHARGE_SEC;
+    this.isDaipanKeyDown = false;
+    this.daipanChargeElapsedSec = 0;
+    this.onDaipanChargeProgress?.(0);
+
+    if (this.inputBlocked) return;
+    this.onTriggerDaipan?.(isHeavy ? 'heavy' : 'light');
   }
 
   /**
@@ -265,7 +293,11 @@ export class TouchControls {
     } else if (e.code === 'KeyB' && !e.repeat) {
       this.onCycleBet?.();
     } else if (e.code === 'KeyT' && !e.repeat) {
-      this.onTriggerTilt?.();
+      if (!this.isDaipanKeyDown) {
+        this.isDaipanKeyDown = true;
+        this.daipanChargeElapsedSec = 0;
+        this.onDaipanChargeProgress?.(0);
+      }
     } else if (e.code === 'KeyG' && !e.repeat) {
       this.onTriggerGuard?.();
     } else if (e.code === 'KeyC' && !e.repeat) {
@@ -308,6 +340,8 @@ export class TouchControls {
       this.moveRight = false;
     } else if (e.code === 'KeyC') {
       this.releaseChargeIfActive();
+    } else if (e.code === 'KeyT') {
+      this.releaseDaipanKeyIfActive();
     } else if (e.code === 'Space') {
       this.isSpaceDown = false;
     }

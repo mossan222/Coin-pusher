@@ -1,4 +1,4 @@
-import { CONFIG } from '../core/Config.ts';
+import { CONFIG, type DaipanPower } from '../core/Config.ts';
 import {
   AudioAssetManager,
   type AudioAssetKey,
@@ -769,22 +769,74 @@ export class SoundEngine {
    * チルト（台揺らし）時の重い衝撃音を再生する
    */
   public playTiltNudge(): void {
+    this.playDaipan('light');
+  }
+
+  /**
+   * 台パン（軽／強）ヒット時の重低音「ドンッ！」衝撃音を再生する
+   */
+  public playDaipan(power: DaipanPower): void {
+    const rate = power === 'heavy' ? 0.85 : 1.05;
+    if (
+      this.playExternalSe('se_daipan', {
+        gain: power === 'heavy' ? 0.95 : 0.72,
+        rateMin: rate,
+        rateMax: rate,
+        priority: true,
+      })
+    ) {
+      return;
+    }
+
     if (!this.canPlay(true)) return;
     const ctx = this.ctx!;
     const t = ctx.currentTime;
+    const isHeavy = power === 'heavy';
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(160, t);
-    osc.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+    // 超低域サイン波ピッチドロップ
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isHeavy ? 150 : 140, t);
+    sub.frequency.exponentialRampToValueAtTime(isHeavy ? 32 : 38, t + (isHeavy ? 0.26 : 0.16));
+    subGain.gain.setValueAtTime(isHeavy ? 0.65 : 0.48, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.27 : 0.17));
+    sub.connect(subGain);
+    subGain.connect(this.seGain!);
+    this.trackVoice(sub, t, isHeavy ? 0.28 : 0.18);
 
-    gain.gain.setValueAtTime(0.32, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+    // ローパスノイズ打撃音
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(isHeavy ? 680 : 520, t);
+      lp.frequency.exponentialRampToValueAtTime(140, t + (isHeavy ? 0.16 : 0.10));
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(isHeavy ? 0.42 : 0.28, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.17 : 0.11));
+      noise.connect(lp);
+      lp.connect(nGain);
+      nGain.connect(this.seGain!);
+      this.trackVoice(noise, t, isHeavy ? 0.18 : 0.12);
+    }
 
-    osc.connect(gain);
-    gain.connect(this.seGain!);
-    this.trackVoice(osc, t, 0.18);
+    // 筐体金属共鳴（310Hz バンドパス）
+    const res = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const resGain = ctx.createGain();
+    res.type = 'triangle';
+    res.frequency.setValueAtTime(310, t);
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(310, t);
+    bp.Q.setValueAtTime(4.5, t);
+    resGain.gain.setValueAtTime(isHeavy ? 0.28 : 0.18, t);
+    resGain.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.28 : 0.18));
+    res.connect(bp);
+    bp.connect(resGain);
+    resGain.connect(this.seGain!);
+    this.trackVoice(res, t, isHeavy ? 0.29 : 0.19);
   }
 
   /**

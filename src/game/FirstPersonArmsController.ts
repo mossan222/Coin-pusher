@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, type BetMultiplier } from '../core/Config.ts';
+import { CONFIG, type BetMultiplier, type DaipanPower } from '../core/Config.ts';
 import type { FpArmsRefs } from '../render/AssetRegistry.ts';
 import type { CameraMode } from '../render/CameraDirector.ts';
 
@@ -11,7 +11,11 @@ export type FpArmsMotionState =
   | 'DROP_NORMAL'
   | 'DROP_RAPID'
   | 'CHARGE_HOLD'
-  | 'DROP_HEAVY';
+  | 'DROP_HEAVY'
+  | 'DAIPAN_LIGHT'
+  | 'DAIPAN_CHARGE'
+  | 'DAIPAN_HEAVY'
+  | 'TILT_RECOIL';
 
 interface CachedBasePose {
   readonly pos: THREE.Vector3;
@@ -23,6 +27,12 @@ const RAPID_DROP_SEC = 0.15;
 const HEAVY_DROP_SEC = 0.28;
 const RETRACT_OUT_SEC = 0.26;
 const RETRACT_IN_SEC = 0.30;
+const DAIPAN_LIGHT_WINDUP_SEC = 0.11;
+const DAIPAN_LIGHT_STRIKE_SEC = 0.06;
+const DAIPAN_LIGHT_HIT_SEC = DAIPAN_LIGHT_WINDUP_SEC + DAIPAN_LIGHT_STRIKE_SEC;
+const DAIPAN_LIGHT_TOTAL_SEC = 0.41;
+const DAIPAN_HEAVY_HIT_SEC = 0.06;
+const DAIPAN_HEAVY_TOTAL_SEC = 0.38;
 
 /**
  * 一人称アーム（右手メダル投入＋左手カップ）の待機呼吸・スイング追従・
@@ -55,7 +65,11 @@ export class FirstPersonArmsController {
   private currentBet: BetMultiplier = 1;
   private canAffordNormal = true;
   private chargeRatio = 0;
+  private daipanChargeRatio = 0;
+  private daipanImpactFired = false;
+  private tiltPenaltyActive = false;
   private lastDropTimeMs = -9999;
+  private daipanImpactHandler?: (power: DaipanPower) => void;
 
   constructor(anchor: THREE.Group, refs: FpArmsRefs) {
     this.anchor = anchor;
@@ -97,10 +111,38 @@ export class FirstPersonArmsController {
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
+      this.flushPendingDaipanImpact();
       this.anchor.visible = false;
       this.setState('HIDDEN');
     } else if (this.state === 'HIDDEN') {
-      this.setState(this.retractProgress >= 0.999 ? 'RETRACTED' : 'IDLE');
+      this.setState(
+        this.retractProgress >= 0.999 ? 'RETRACTED' : this.tiltPenaltyActive ? 'TILT_RECOIL' : 'IDLE'
+      );
+    }
+  }
+
+  /**
+   * 台パンヒットフレーム到達時のインパクトコールバックを登録する
+   */
+  public setDaipanImpactHandler(handler: (power: DaipanPower) => void): void {
+    this.daipanImpactHandler = handler;
+  }
+
+  /**
+   * TILT ペナルティ状態の ON/OFF を同期する
+   */
+  public setTiltPenaltyActive(active: boolean): void {
+    if (this.tiltPenaltyActive === active) return;
+    this.tiltPenaltyActive = active;
+    if (!this.enabled || this.retractProgress >= 0.999) return;
+    if (active) {
+      this.daipanChargeRatio = 0;
+      this.chargeRatio = 0;
+      this.setState('TILT_RECOIL');
+      this.motionTimer = 0;
+    } else if (this.state === 'TILT_RECOIL') {
+      this.setState('IDLE');
+      this.motionTimer = 0;
     }
   }
 
@@ -133,7 +175,15 @@ export class FirstPersonArmsController {
   public setChargeRatio(ratio: number): void {
     const clamped = Math.max(0, Math.min(1, ratio));
     this.chargeRatio = clamped;
-    if (!this.enabled || this.retractProgress > 0.4) return;
+    if (!this.enabled || this.retractProgress > 0.4 || this.tiltPenaltyActive) return;
+    if (
+      this.state === 'DAIPAN_LIGHT' ||
+      this.state === 'DAIPAN_CHARGE' ||
+      this.state === 'DAIPAN_HEAVY' ||
+      this.state === 'TILT_RECOIL'
+    ) {
+      return;
+    }
 
     if (clamped > 0.02) {
       if (this.state !== 'DROP_HEAVY') {
@@ -146,10 +196,52 @@ export class FirstPersonArmsController {
   }
 
   /**
+   * 強台パン長押しチャージ進行率（0..1）を設定する
+   */
+  public setDaipanChargeRatio(ratio: number): void {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.daipanChargeRatio = clamped;
+    if (!this.enabled || this.retractProgress > 0.4 || this.tiltPenaltyActive) return;
+    if (this.state === 'DAIPAN_LIGHT' || this.state === 'DAIPAN_HEAVY' || this.state === 'TILT_RECOIL') {
+      return;
+    }
+
+    if (clamped > 0.02) {
+      this.setState('DAIPAN_CHARGE');
+    } else if (this.state === 'DAIPAN_CHARGE') {
+      this.setState('IDLE');
+      this.motionTimer = 0;
+    }
+  }
+
+  /**
+   * 台パン（軽・強）モーションを起動する（アーム OFF または退避中は即座にインパクト発火）
+   */
+  public triggerDaipan(power: DaipanPower): void {
+    this.daipanChargeRatio = 0;
+    if (!this.enabled || this.retractProgress > 0.45) {
+      this.daipanImpactFired = true;
+      this.daipanImpactHandler?.(power);
+      return;
+    }
+    this.daipanImpactFired = false;
+    this.motionTimer = 0;
+    this.setState(power === 'heavy' ? 'DAIPAN_HEAVY' : 'DAIPAN_LIGHT');
+  }
+
+  /**
    * 通常投入／連打／自動投入の腕モーションを起動する
    */
   public triggerNormalDrop(isAuto: boolean): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.tiltPenaltyActive) return;
+    if (
+      this.state === 'DAIPAN_LIGHT' ||
+      this.state === 'DAIPAN_CHARGE' ||
+      this.state === 'DAIPAN_HEAVY' ||
+      this.state === 'TILT_RECOIL'
+    ) {
+      return;
+    }
     const now = performance.now();
     const rapidInterval = now - this.lastDropTimeMs < 340;
     this.lastDropTimeMs = now;
@@ -173,7 +265,15 @@ export class FirstPersonArmsController {
    * ヘビーメダル発射モーションを起動する
    */
   public triggerHeavyDrop(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.tiltPenaltyActive) return;
+    if (
+      this.state === 'DAIPAN_LIGHT' ||
+      this.state === 'DAIPAN_CHARGE' ||
+      this.state === 'DAIPAN_HEAVY' ||
+      this.state === 'TILT_RECOIL'
+    ) {
+      return;
+    }
     this.lastDropTimeMs = performance.now();
     this.chargeRatio = 0;
     this.setState('DROP_HEAVY');
@@ -192,6 +292,7 @@ export class FirstPersonArmsController {
    */
   public update(dtSeconds: number, cameraMode: CameraMode): void {
     if (!this.enabled) {
+      this.flushPendingDaipanImpact();
       this.anchor.visible = false;
       this.setState('HIDDEN');
       return;
@@ -211,6 +312,7 @@ export class FirstPersonArmsController {
     this.anchor.rotation.set(-0.35 * retractEased, 0, 0);
 
     if (this.retractProgress >= 0.999) {
+      this.flushPendingDaipanImpact();
       this.anchor.visible = false;
       this.setState('RETRACTED');
       return;
@@ -218,7 +320,15 @@ export class FirstPersonArmsController {
 
     this.anchor.visible = true;
     if (this.state === 'RETRACTED' || this.state === 'HIDDEN') {
-      this.setState(this.chargeRatio > 0.02 ? 'CHARGE_HOLD' : 'IDLE');
+      this.setState(
+        this.tiltPenaltyActive
+          ? 'TILT_RECOIL'
+          : this.daipanChargeRatio > 0.02
+            ? 'DAIPAN_CHARGE'
+            : this.chargeRatio > 0.02
+              ? 'CHARGE_HOLD'
+              : 'IDLE'
+      );
       this.motionTimer = 0;
     }
 
@@ -230,56 +340,27 @@ export class FirstPersonArmsController {
     const breathY = Math.sin(this.clockSec * 2.2) * 0.0055;
     const breathRoll = Math.cos(this.clockSec * 1.4) * 0.012;
 
-    // ベースレイアウト（PC横：両腕 / スマホ縦：右手のみ）
-    if (this.isPortrait) {
-      this.refs.leftArmPivot.visible = false;
-      this.refs.rightArmPivot.position.set(
-        0.145 + this.smoothedNormX * 0.08,
-        -0.33 + breathY,
-        -0.76
-      );
-      this.refs.rightArmPivot.rotation.set(
-        0.12,
-        0.16 - this.smoothedNormX * 0.14,
-        0.06 + breathRoll
-      );
-      this.refs.rightArmPivot.scale.setScalar(0.74);
-    } else {
-      this.refs.leftArmPivot.visible = true;
-      this.refs.leftArmPivot.position.set(
-        -0.44,
-        -0.30 + Math.sin(this.clockSec * 2.2 + 0.9) * 0.0045,
-        -0.62
-      );
-      this.refs.leftArmPivot.rotation.set(
-        0.14,
-        -0.26,
-        -0.06 - Math.cos(this.clockSec * 1.4 + 0.7) * 0.01
-      );
-      this.refs.leftArmPivot.scale.setScalar(1.0);
-
-      this.refs.rightArmPivot.position.set(
-        0.34 + this.smoothedNormX * 0.14,
-        -0.25 + breathY,
-        -0.58
-      );
-      this.refs.rightArmPivot.rotation.set(
-        0.16,
-        0.24 - this.smoothedNormX * 0.16,
-        0.08 + breathRoll
-      );
-      this.refs.rightArmPivot.scale.setScalar(1.0);
-    }
-
     // モーションオフセット算出
+    let rightArmDy = 0;
+    let rightArmDz = 0;
+    let rightArmRx = 0;
+    let leftArmDy = 0;
+    let leftArmDz = 0;
+    let leftArmRx = 0;
     let wristDz = 0;
     let wristDy = 0;
     let wristRx = 0;
     const wristRy = -this.smoothedNormX * 0.08;
+    let leftWristRx = 0;
+    let leftWristDz = 0;
+    let leftWristDy = 0;
+    let leftOtherCurl = 0;
     let thumbOpen = 0;
     let indexOpen = 0;
+    let thumbCurl = 0;
+    let indexCurl = 0;
     let otherCurl = 0;
-    let showCoin = this.canAffordNormal;
+    let showCoin = this.canAffordNormal && !this.tiltPenaltyActive;
     let coinScale = 1.0;
     let coinEmissive = 0.0;
     let heavyBlend = 0.0;
@@ -368,6 +449,174 @@ export class FirstPersonArmsController {
         indexOpen = -0.40 * back;
         showCoin = k > 0.45 && this.canAffordNormal;
       }
+    } else if (this.state === 'DAIPAN_LIGHT') {
+      this.motionTimer += dtSeconds;
+      const t = this.motionTimer;
+      showCoin = false;
+      thumbCurl = -0.48;
+      indexCurl = -0.95;
+      otherCurl = -1.05;
+      if (t >= DAIPAN_LIGHT_TOTAL_SEC) {
+        this.setState(this.tiltPenaltyActive ? 'TILT_RECOIL' : 'IDLE');
+        this.motionTimer = 0;
+        showCoin = this.canAffordNormal && !this.tiltPenaltyActive;
+      } else if (t < DAIPAN_LIGHT_WINDUP_SEC) {
+        const k = t / DAIPAN_LIGHT_WINDUP_SEC;
+        const easeOut = 1 - (1 - k) * (1 - k);
+        rightArmDy = 0.16 * easeOut;
+        rightArmDz = 0.07 * easeOut;
+        rightArmRx = 0.24 * easeOut;
+        wristRx = 0.38 * easeOut;
+      } else if (t < DAIPAN_LIGHT_HIT_SEC) {
+        const k = (t - DAIPAN_LIGHT_WINDUP_SEC) / DAIPAN_LIGHT_STRIKE_SEC;
+        const strike = k * k;
+        rightArmDy = 0.16 - 0.30 * strike;
+        rightArmDz = 0.07 - 0.20 * strike;
+        rightArmRx = 0.24 - 0.56 * strike;
+        wristRx = 0.38 - 0.78 * strike;
+      } else {
+        if (!this.daipanImpactFired) {
+          this.daipanImpactFired = true;
+          this.daipanImpactHandler?.('light');
+        }
+        const k = (t - DAIPAN_LIGHT_HIT_SEC) / (DAIPAN_LIGHT_TOTAL_SEC - DAIPAN_LIGHT_HIT_SEC);
+        const back = 1 - k * k * (3 - 2 * k);
+        rightArmDy = -0.14 * back;
+        rightArmDz = -0.13 * back;
+        rightArmRx = -0.32 * back;
+        wristRx = -0.40 * back;
+        thumbCurl *= back;
+        indexCurl *= back;
+        otherCurl *= back;
+        showCoin = k > 0.6 && this.canAffordNormal && !this.tiltPenaltyActive;
+      }
+    } else if (this.state === 'DAIPAN_CHARGE') {
+      const r = this.daipanChargeRatio;
+      const vibX = r > 0.15 ? Math.sin(this.clockSec * 54) * 0.008 * r : 0;
+      const vibY = r > 0.15 ? Math.cos(this.clockSec * 49) * 0.007 * r : 0;
+      showCoin = false;
+      thumbCurl = -0.52 * r;
+      indexCurl = -0.98 * r;
+      otherCurl = -1.08 * r;
+      rightArmDy = (this.isPortrait ? 0.22 : 0.20) * r + vibY;
+      rightArmDz = 0.09 * r + vibX;
+      rightArmRx = 0.30 * r;
+      wristRx = 0.42 * r;
+      if (!this.isPortrait) {
+        leftArmDy = 0.16 * r - vibY * 0.8;
+        leftArmDz = 0.07 * r + vibX * 0.8;
+        leftArmRx = 0.26 * r;
+        leftWristRx = 0.34 * r;
+        leftOtherCurl = -0.95 * r;
+      }
+    } else if (this.state === 'DAIPAN_HEAVY') {
+      this.motionTimer += dtSeconds;
+      const t = this.motionTimer;
+      showCoin = false;
+      thumbCurl = -0.55;
+      indexCurl = -1.05;
+      otherCurl = -1.12;
+      if (!this.isPortrait) {
+        leftOtherCurl = -1.0;
+      }
+      if (t >= DAIPAN_HEAVY_TOTAL_SEC) {
+        this.setState(this.tiltPenaltyActive ? 'TILT_RECOIL' : 'IDLE');
+        this.motionTimer = 0;
+        showCoin = this.canAffordNormal && !this.tiltPenaltyActive;
+      } else if (t < DAIPAN_HEAVY_HIT_SEC) {
+        const k = t / DAIPAN_HEAVY_HIT_SEC;
+        const strike = k * k;
+        rightArmDy = 0.20 - 0.38 * strike;
+        rightArmDz = 0.09 - 0.25 * strike;
+        rightArmRx = 0.30 - 0.72 * strike;
+        wristRx = 0.42 - 0.94 * strike;
+        if (!this.isPortrait) {
+          leftArmDy = 0.16 - 0.32 * strike;
+          leftArmDz = 0.07 - 0.21 * strike;
+          leftArmRx = 0.26 - 0.62 * strike;
+          leftWristRx = 0.34 - 0.76 * strike;
+        }
+      } else {
+        if (!this.daipanImpactFired) {
+          this.daipanImpactFired = true;
+          this.daipanImpactHandler?.('heavy');
+        }
+        const k = (t - DAIPAN_HEAVY_HIT_SEC) / (DAIPAN_HEAVY_TOTAL_SEC - DAIPAN_HEAVY_HIT_SEC);
+        const bounce = k < 0.22 ? Math.sin((k / 0.22) * Math.PI) * 0.04 : 0;
+        const back = 1 - k * k * (3 - 2 * k);
+        rightArmDy = -0.18 * back + bounce;
+        rightArmDz = -0.16 * back;
+        rightArmRx = -0.42 * back;
+        wristRx = -0.52 * back;
+        if (!this.isPortrait) {
+          leftArmDy = -0.16 * back + bounce * 0.8;
+          leftArmDz = -0.14 * back;
+          leftArmRx = -0.36 * back;
+          leftWristRx = -0.42 * back;
+          leftOtherCurl *= back;
+        }
+        thumbCurl *= back;
+        indexCurl *= back;
+        otherCurl *= back;
+        showCoin = k > 0.62 && this.canAffordNormal && !this.tiltPenaltyActive;
+      }
+    } else if (this.state === 'TILT_RECOIL') {
+      this.motionTimer += dtSeconds;
+      showCoin = false;
+      const jitter =
+        this.motionTimer < 0.24
+          ? Math.sin(this.motionTimer * 72) * 0.015 * (1 - this.motionTimer / 0.24)
+          : 0;
+      rightArmDy = -0.22 + jitter;
+      rightArmDz = 0.14;
+      rightArmRx = 0.25;
+      wristDz = 0.04;
+      if (!this.isPortrait) {
+        leftArmDy = -0.16 - jitter * 0.7;
+        leftArmDz = 0.10;
+        leftArmRx = 0.18;
+      }
+    }
+
+    // ベースレイアウト（PC横：両腕 / スマホ縦：右手のみ）＋台パン・退避オフセット適用
+    if (this.isPortrait) {
+      this.refs.leftArmPivot.visible = false;
+      this.refs.rightArmPivot.position.set(
+        0.145 + this.smoothedNormX * 0.08,
+        -0.33 + breathY + rightArmDy,
+        -0.76 + rightArmDz
+      );
+      this.refs.rightArmPivot.rotation.set(
+        0.12 + rightArmRx,
+        0.16 - this.smoothedNormX * 0.14,
+        0.06 + breathRoll
+      );
+      this.refs.rightArmPivot.scale.setScalar(0.74);
+    } else {
+      this.refs.leftArmPivot.visible = true;
+      this.refs.leftArmPivot.position.set(
+        -0.44,
+        -0.30 + Math.sin(this.clockSec * 2.2 + 0.9) * 0.0045 + leftArmDy,
+        -0.62 + leftArmDz
+      );
+      this.refs.leftArmPivot.rotation.set(
+        0.14 + leftArmRx,
+        -0.26,
+        -0.06 - Math.cos(this.clockSec * 1.4 + 0.7) * 0.01
+      );
+      this.refs.leftArmPivot.scale.setScalar(1.0);
+
+      this.refs.rightArmPivot.position.set(
+        0.34 + this.smoothedNormX * 0.14,
+        -0.25 + breathY + rightArmDy,
+        -0.58 + rightArmDz
+      );
+      this.refs.rightArmPivot.rotation.set(
+        0.16 + rightArmRx,
+        0.24 - this.smoothedNormX * 0.16,
+        0.08 + breathRoll
+      );
+      this.refs.rightArmPivot.scale.setScalar(1.0);
     }
 
     // 基底姿勢 + オフセット適用（姿勢ドリフト防止）
@@ -382,12 +631,12 @@ export class FirstPersonArmsController {
       this.baseRightWrist.rot.z
     );
     this.refs.rightThumbPivot.rotation.set(
-      this.baseRightThumb.rot.x,
+      this.baseRightThumb.rot.x + thumbCurl,
       this.baseRightThumb.rot.y + thumbOpen,
       this.baseRightThumb.rot.z
     );
     this.refs.rightIndexPivot.rotation.set(
-      this.baseRightIndex.rot.x,
+      this.baseRightIndex.rot.x + indexCurl,
       this.baseRightIndex.rot.y + indexOpen,
       this.baseRightIndex.rot.z
     );
@@ -396,9 +645,21 @@ export class FirstPersonArmsController {
       this.baseRightOther.rot.y,
       this.baseRightOther.rot.z
     );
-    this.refs.leftWristPivot.position.copy(this.baseLeftWrist.pos);
-    this.refs.leftWristPivot.rotation.copy(this.baseLeftWrist.rot);
-    this.refs.leftFingersPivot.rotation.copy(this.baseLeftFingers.rot);
+    this.refs.leftWristPivot.position.set(
+      this.baseLeftWrist.pos.x,
+      this.baseLeftWrist.pos.y + leftWristDy,
+      this.baseLeftWrist.pos.z + leftWristDz
+    );
+    this.refs.leftWristPivot.rotation.set(
+      this.baseLeftWrist.rot.x + leftWristRx,
+      this.baseLeftWrist.rot.y,
+      this.baseLeftWrist.rot.z
+    );
+    this.refs.leftFingersPivot.rotation.set(
+      this.baseLeftFingers.rot.x + leftOtherCurl,
+      this.baseLeftFingers.rot.y,
+      this.baseLeftFingers.rot.z
+    );
 
     // 保持コイン見た目同期
     const betHex =
@@ -413,6 +674,17 @@ export class FirstPersonArmsController {
     this.refs.heldCoinMaterial.emissiveIntensity = coinEmissive;
     this.refs.heldCoinMesh.scale.setScalar(coinScale);
     this.refs.heldCoinMesh.visible = showCoin;
+  }
+
+  private flushPendingDaipanImpact(): void {
+    if (this.daipanImpactFired) return;
+    if (this.state === 'DAIPAN_LIGHT') {
+      this.daipanImpactFired = true;
+      this.daipanImpactHandler?.('light');
+    } else if (this.state === 'DAIPAN_HEAVY') {
+      this.daipanImpactFired = true;
+      this.daipanImpactHandler?.('heavy');
+    }
   }
 
   private setState(next: FpArmsMotionState): void {

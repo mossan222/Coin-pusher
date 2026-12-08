@@ -79,10 +79,10 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'skillMastery',
     name: 'スキル＆耐チルト',
     icon: '🛡️',
-    description: 'ガターガード持続+1.2秒/Lv ＆ チルト警戒上昇を軽減します。',
+    description: 'ガターガード持続+1.2秒/Lv ＆ 台パン警戒上昇を軽減します。',
     costs: [200, 450, 850, 1400, 2200],
     formatEffect: (lv) =>
-      `ガード${(12 + 1.2 * lv).toFixed(1)}s / 警戒+${Math.max(26, Math.round(38 - 2.4 * lv))}%`,
+      `ガード${(12 + 1.2 * lv).toFixed(1)}s / 軽+${Math.max(22, Math.round(34 - 2.4 * lv))}% 強+${Math.max(40, Math.round(56 - 3.2 * lv))}%`,
   },
 ];
 
@@ -121,9 +121,14 @@ export function computeUpgradeEffects(upgrades: {
     blueBuffSec: CONFIG.BALL.BLUE_BUFF_SEC + 2.0 * ballLv,
     guardDurationSec: CONFIG.SKILLS.GUARD_DURATION_SEC + 1.2 * skillLv,
     tiltHeatPerUse: Math.max(26, CONFIG.SKILLS.TILT_HEAT_PER_USE - 2.4 * skillLv),
+    tiltHeatLight: Math.max(22, CONFIG.SKILLS.DAIPAN_LIGHT_HEAT - 2.4 * skillLv),
+    tiltHeatHeavy: Math.max(40, CONFIG.SKILLS.DAIPAN_HEAVY_HEAT - 3.2 * skillLv),
     guardFromJust: CONFIG.SKILLS.GUARD_FROM_JUST + 0.8 * skillLv,
   };
 }
+
+/** 台パン強度 */
+export type DaipanPower = 'light' | 'heavy';
 
 /** JP ルーレット開始モード（通常抽選 / デバッグ強制） */
 export type RouletteForceMode = 'normal' | 'mini' | 'mini_upgrade' | 'grand';
@@ -246,6 +251,12 @@ export const CONFIG = {
     TILT_POST_PENALTY_HEAT: 25,
     TILT_MAX_LINVEL: 4.2,
     TILT_MAX_UP_VEL: 1.8,
+    DAIPAN_CHARGE_SEC: 0.40,
+    DAIPAN_LIGHT_HEAT: 34,
+    DAIPAN_HEAVY_HEAT: 56,
+    DAIPAN_HEAVY_IMPULSE_SCALE: 1.45,
+    DAIPAN_HEAVY_MAX_LINVEL: 4.8,
+    DAIPAN_HEAVY_MAX_UP_VEL: 2.1,
   },
   TARGETS: {
     LEFT_POS: { x: -1.25, y: 1.82, z: -1.24 },

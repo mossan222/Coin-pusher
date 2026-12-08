@@ -1,4 +1,4 @@
-import { APP_VERSION, CONFIG, type BetMultiplier } from '../core/Config.ts';
+import { APP_VERSION, CONFIG, type BetMultiplier, type DaipanPower } from '../core/Config.ts';
 import type { GameMode, GameState, QualityPreset, StockColor } from '../core/GameState.ts';
 import type { DebugKey } from './TouchControls.ts';
 
@@ -17,7 +17,9 @@ export type DebugV2Action =
   | 'jp_course'
   | 'add_credits'
   | 'challenge_10s'
-  | 'toggle_arms';
+  | 'toggle_arms'
+  | 'daipan_light'
+  | 'daipan_heavy';
 
 export interface SkillUiState {
   readonly guardGauge: number;
@@ -47,7 +49,7 @@ export interface HudHandlers {
   onToggleAutoSwing: () => void;
   onToggleAutoDrop: () => void;
   onCycleBet: () => void;
-  onTriggerTilt: () => void;
+  onTriggerDaipan: (power: DaipanPower) => void;
   onTriggerGuard: () => void;
   onManualFireSingle: () => void;
   onFireHeavyButton: () => void;
@@ -93,6 +95,8 @@ export class HudOverlay {
   private readonly autoDropBtnEl: HTMLButtonElement;
   private readonly betBtnEl: HTMLButtonElement;
   private readonly tiltBtnEl: HTMLButtonElement;
+  private readonly tiltChargeFillEl: HTMLElement;
+  private readonly tiltBtnLabelEl: HTMLElement;
   private readonly guardBtnEl: HTMLButtonElement;
   private readonly heavyBtnEl: HTMLButtonElement;
   private readonly heavyChargeFillEl: HTMLElement;
@@ -132,6 +136,11 @@ export class HudOverlay {
   private btnChargeActive = false;
   private btnChargeStartMs = 0;
   private externalChargeRatio = 0;
+  private tiltBtnChargeActive = false;
+  private tiltBtnChargeStartMs = 0;
+  private externalDaipanChargeRatio = 0;
+  private latestTiltHeat = 0;
+  private latestTiltPenaltySec = 0;
   private justTimingActive = false;
   private readonly onModalToggleHandler: (isOpen: boolean) => void;
   private readonly versionTapTimesMs: number[] = [];
@@ -268,13 +277,18 @@ export class HudOverlay {
             <button data-debug-v2="add_credits" type="button" class="cp-debug-btn">[+$]強化資金+5000</button>
             <button data-debug-v2="challenge_10s" type="button" class="cp-debug-btn">[C10]残10秒</button>
             <button data-debug-v2="toggle_arms" type="button" class="cp-debug-btn">[A]腕切替</button>
+            <button data-debug-v2="daipan_light" type="button" class="cp-debug-btn">[P]軽台パン</button>
+            <button data-debug-v2="daipan_heavy" type="button" class="cp-debug-btn">[P2]強台パン</button>
           </div>
         </div>
 
         <div data-hud="action-bar" style="display:flex; justify-content:space-between; align-items:center; gap:4px; flex-wrap:nowrap;">
           <div style="pointer-events:auto; display:flex; gap:4px; align-items:center;">
             <button data-hud="bet-btn" type="button" title="1発あたりのBET倍率を切り替えます (Bキー)" class="cp-action-btn cp-nowrap" style="background:rgba(15,23,42,0.88); border:1px solid rgba(251,191,36,0.65); border-radius:999px; color:#fde68a; font-weight:800; cursor:pointer;">BET ×1</button>
-            <button data-hud="tilt-btn" type="button" title="台を揺らして手前のメダルを落とします（連続使用でTILT警告） (Tキー)" class="cp-action-btn cp-nowrap" style="background:rgba(15,23,42,0.88); border:1px solid rgba(251,146,60,0.55); border-radius:999px; color:#fed7aa; font-weight:800; cursor:pointer;">💥揺 0%</button>
+            <button data-hud="tilt-btn" type="button" title="短押しで軽台パン、長押し(0.4秒)で強台パン（連続使用でTILT警告） (Tキー)" class="cp-action-btn cp-nowrap" style="position:relative; overflow:hidden; background:rgba(15,23,42,0.88); border:1px solid rgba(251,146,60,0.55); border-radius:999px; color:#fed7aa; font-weight:800; cursor:pointer;">
+              <span data-hud="tilt-fill" style="position:absolute; left:0; top:0; bottom:0; width:0%; background:linear-gradient(90deg, rgba(249,115,22,0.55), rgba(239,68,68,0.88)); pointer-events:none; transition:width 0.04s linear;"></span>
+              <span data-hud="tilt-label" style="position:relative; z-index:1;">👊台パン 0%</span>
+            </button>
             <button data-hud="guard-btn" type="button" title="100%で左右ガターガードを展開します (Gキー)" class="cp-action-btn cp-nowrap" style="background:rgba(15,23,42,0.88); border:1px solid rgba(148,163,184,0.4); border-radius:999px; color:#94a3b8; font-weight:800; cursor:pointer;">🛡️ 0%</button>
             <span data-hud="just-badge" class="cp-nowrap" style="display:none; background:rgba(56,189,248,0.22); border:1px solid #38bdf8; border-radius:999px; color:#7dd3fc; font-size:9px; font-weight:800; padding:2px 6px; box-shadow:0 0 10px rgba(56,189,248,0.5);">JUST!</span>
           </div>
@@ -390,6 +404,8 @@ export class HudOverlay {
     this.autoDropBtnEl = this.root.querySelector('[data-hud="auto-drop-btn"]') as HTMLButtonElement;
     this.betBtnEl = this.root.querySelector('[data-hud="bet-btn"]') as HTMLButtonElement;
     this.tiltBtnEl = this.root.querySelector('[data-hud="tilt-btn"]') as HTMLButtonElement;
+    this.tiltChargeFillEl = this.root.querySelector('[data-hud="tilt-fill"]') as HTMLElement;
+    this.tiltBtnLabelEl = this.root.querySelector('[data-hud="tilt-label"]') as HTMLElement;
     this.guardBtnEl = this.root.querySelector('[data-hud="guard-btn"]') as HTMLButtonElement;
     this.heavyBtnEl = this.root.querySelector('[data-hud="heavy-btn"]') as HTMLButtonElement;
     this.heavyChargeFillEl = this.root.querySelector('[data-hud="heavy-fill"]') as HTMLElement;
@@ -521,9 +537,33 @@ export class HudOverlay {
       handlers.onCycleBet();
     });
 
-    this.tiltBtnEl.addEventListener('click', (e) => {
+    this.tiltBtnEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-      handlers.onTriggerTilt();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.latestTiltPenaltySec > 0) return;
+      this.tiltBtnChargeActive = true;
+      this.tiltBtnChargeStartMs = performance.now();
+      this.syncDaipanChargeVisual();
+    });
+    const finishTiltBtnPointer = (e: PointerEvent): void => {
+      if (!this.tiltBtnChargeActive) return;
+      e.stopPropagation();
+      const elapsedSec = (performance.now() - this.tiltBtnChargeStartMs) / 1000;
+      this.tiltBtnChargeActive = false;
+      this.syncDaipanChargeVisual();
+      if (this.latestTiltPenaltySec > 0) return;
+      handlers.onTriggerDaipan(elapsedSec >= CONFIG.SKILLS.DAIPAN_CHARGE_SEC ? 'heavy' : 'light');
+    };
+    this.tiltBtnEl.addEventListener('pointerup', finishTiltBtnPointer);
+    this.tiltBtnEl.addEventListener('pointercancel', () => {
+      this.tiltBtnChargeActive = false;
+      this.syncDaipanChargeVisual();
+    });
+    this.tiltBtnEl.addEventListener('pointerleave', () => {
+      if (this.tiltBtnChargeActive) {
+        this.tiltBtnChargeActive = false;
+        this.syncDaipanChargeVisual();
+      }
     });
 
     this.guardBtnEl.addEventListener('click', (e) => {
@@ -796,6 +836,29 @@ export class HudOverlay {
   }
 
   /**
+   * 外部（Tキー）からの台パンチャージ進行率を設定する
+   */
+  public setDaipanChargeProgress(ratio: number): void {
+    this.externalDaipanChargeRatio = Math.max(0, Math.min(1, ratio));
+    this.syncDaipanChargeVisual();
+  }
+
+  /**
+   * 現在の台パン長押しチャージ進行率（ボタン長押し／Tキー最大値）を返す
+   */
+  public getEffectiveDaipanChargeRatio(): number {
+    if (this.latestTiltPenaltySec > 0) return 0;
+    const btnRatio = this.tiltBtnChargeActive
+      ? Math.min(
+          1,
+          (performance.now() - this.tiltBtnChargeStartMs) /
+            (CONFIG.SKILLS.DAIPAN_CHARGE_SEC * 1000)
+        )
+      : 0;
+    return Math.max(btnRatio, this.externalDaipanChargeRatio);
+  }
+
+  /**
    * ジャスト投入タイミング表示を更新する
    */
   public setJustTimingUi(active: boolean): void {
@@ -825,24 +888,53 @@ export class HudOverlay {
     }
   }
 
-  /**
-   * チルト・ガターガード・各種バフピルのUI表示を更新する
-   */
-  public setSkillUiState(skill: SkillUiState): void {
-    const heat = Math.round(skill.tiltHeat);
-    if (skill.tiltPenaltySec > 0) {
-      this.tiltBtnEl.textContent = `⚠️ TILT ${Math.ceil(skill.tiltPenaltySec)}s`;
+  private syncDaipanChargeVisual(): void {
+    const heat = Math.round(this.latestTiltHeat);
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 720;
+
+    if (this.latestTiltPenaltySec > 0) {
+      this.tiltChargeFillEl.style.width = '0%';
+      this.tiltBtnLabelEl.textContent = `⚠️ TILT ${Math.ceil(this.latestTiltPenaltySec)}s`;
       this.tiltBtnEl.style.borderColor = '#ef4444';
       this.tiltBtnEl.style.color = '#fecaca';
       this.tiltBtnEl.style.background = 'rgba(153,27,27,0.85)';
-      this.buffTiltEl.textContent = `⚠️ TILT ペナルティ ${Math.ceil(skill.tiltPenaltySec)}s`;
-      this.buffTiltEl.style.display = 'inline-block';
+      return;
+    }
+
+    const ratio = this.getEffectiveDaipanChargeRatio();
+    this.tiltChargeFillEl.style.width = `${Math.round(ratio * 100)}%`;
+
+    if (ratio >= 1) {
+      this.tiltBtnLabelEl.textContent = isNarrow ? '💥 離して強!' : '💥 離して強台パン!';
+      this.tiltBtnEl.style.borderColor = '#ef4444';
+      this.tiltBtnEl.style.color = '#ffffff';
+      this.tiltBtnEl.style.background = 'rgba(127,29,29,0.9)';
+    } else if (ratio > 0) {
+      this.tiltBtnLabelEl.textContent = isNarrow ? '✊ 溜め中...' : '✊ チャージ中...';
+      this.tiltBtnEl.style.borderColor = '#f97316';
+      this.tiltBtnEl.style.color = '#fff7ed';
+      this.tiltBtnEl.style.background = 'rgba(15,23,42,0.9)';
     } else {
-      this.tiltBtnEl.textContent = `💥揺 ${heat}%`;
+      this.tiltBtnLabelEl.textContent = isNarrow ? `👊叩 ${heat}%` : `👊台パン ${heat}%`;
       this.tiltBtnEl.style.borderColor =
         heat >= 70 ? '#ef4444' : 'rgba(251,146,60,0.55)';
       this.tiltBtnEl.style.color = heat >= 70 ? '#fca5a5' : '#fed7aa';
       this.tiltBtnEl.style.background = 'rgba(15,23,42,0.88)';
+    }
+  }
+
+  /**
+   * チルト・ガターガード・各種バフピルのUI表示を更新する
+   */
+  public setSkillUiState(skill: SkillUiState): void {
+    this.latestTiltHeat = skill.tiltHeat;
+    this.latestTiltPenaltySec = skill.tiltPenaltySec;
+    this.syncDaipanChargeVisual();
+
+    if (skill.tiltPenaltySec > 0) {
+      this.buffTiltEl.textContent = `⚠️ 台パン禁止 ${Math.ceil(skill.tiltPenaltySec)}s`;
+      this.buffTiltEl.style.display = 'inline-block';
+    } else {
       this.buffTiltEl.style.display = 'none';
     }
 
@@ -1082,7 +1174,16 @@ export class HudOverlay {
   /**
    * 画面閃光フラッシュを再生する
    */
-  public triggerScreenFlash(): void {
+  public triggerScreenFlash(color: 'white' | 'red' = 'white'): void {
+    if (color === 'red') {
+      this.blackoutFlashEl.style.background =
+        'radial-gradient(circle, rgba(239,68,68,0.82), rgba(153,27,27,0.52) 62%, rgba(220,38,38,0.28) 100%)';
+      this.blackoutFlashEl.style.opacity = '0.92';
+      this.flashTimerSec = 0.42;
+      return;
+    }
+    this.blackoutFlashEl.style.background =
+      'radial-gradient(circle, rgba(255,255,255,0.92), rgba(0,229,255,0.22) 60%, transparent 80%)';
     this.blackoutFlashEl.style.opacity = '0.85';
     this.flashTimerSec = 0.25;
   }
@@ -1175,6 +1276,9 @@ export class HudOverlay {
 
     if (this.btnChargeActive) {
       this.syncChargeVisual();
+    }
+    if (this.tiltBtnChargeActive) {
+      this.syncDaipanChargeVisual();
     }
 
     if (this.flashTimerSec > 0) {

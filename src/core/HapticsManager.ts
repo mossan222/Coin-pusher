@@ -11,6 +11,8 @@ export type HapticPatternKey =
   | 'reachSuper'
   | 'tiltNudge'
   | 'tiltPenalty'
+  | 'daipanLight'
+  | 'daipanHeavy'
   | 'bombExplode'
   | 'guardActivate';
 
@@ -24,6 +26,8 @@ const HAPTIC_PATTERNS: Record<HapticPatternKey, readonly number[]> = {
   reachSuper: [35, 50, 35],
   tiltNudge: [45, 30, 55],
   tiltPenalty: [120, 60, 120, 60, 180],
+  daipanLight: [50, 25, 65],
+  daipanHeavy: [110, 35, 150],
   bombExplode: [130, 40, 160],
   guardActivate: [40, 25, 65],
 };

@@ -321,9 +321,9 @@ export class HelpModal {
     if (tab === 'skills') {
       return `
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
-          <div style="font-weight:800; color:#fb923c; margin-bottom:6px;">💥 チルト（台揺らし） ＆ 🛡️ ガターガード</div>
+          <div style="font-weight:800; color:#fb923c; margin-bottom:6px;">👊 台パン（軽・強2段階） ＆ 🛡️ ガターガード</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-            <li><strong>💥 揺らす（<code>T</code> キー）：</strong> 盤面手前のメダルやボールに前方へ衝撃を与えられます。ただし警戒ゲージが溜まり 100% 到達すると <strong>6 秒間の TILT ペナルティ</strong>（停止・獲得 0 枚）！</li>
+            <li><strong>👊 台パン（短押し軽／0.4秒長押し強・<code>T</code> キー）：</strong> 一人称アームの拳で筐体を叩き、手前のメダルやボールを前へ押し出します。強台パンは衝撃 <strong>1.45倍</strong> の両手／大振り攻撃！ただし警戒ゲージが 100% に達すると <strong>⚠️ 台パン禁止！TILT発生（6秒停止・獲得0枚）</strong>！</li>
             <li><strong>🛡️ ガード（<code>G</code> キー）：</strong> ジャスト投入・的当て・コンボ10・大当たりでゲージを溜め、100% で発動。12秒〜18秒間、左右ガターへの横落ちを完全ブロック！</li>
           </ul>
         </div>
@@ -357,8 +357,9 @@ export class HelpModal {
       <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
         <div style="font-weight:800; color:#7dd3fc; margin-bottom:6px;">🎛️ 設定（画面右上の ⚙️ から変更可能）</div>
         <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-          <li><strong>画面シェイク・振動：</strong> 演出やチルト時の画面振動・スマホバイブを切り替えます。</li>
+          <li><strong>画面シェイク・振動：</strong> 演出や台パン時の画面振動・スマホバイブを切り替えます。</li>
           <li><strong>演出カメラ（ズーム）：</strong> リーチや雪崩ズームを OFF にして画面酔いを抑えられます。</li>
+          <li><strong>一人称アーム表示（ON / OFF）：</strong> 手前に表示される腕とメダルカップの表示を切り替えます（OFF でも台パンは即時発動）。</li>
           <li><strong>描画品質 / 音量 / タイトル復帰：</strong> 画質・BGM/SE音量調整やタイトルへの戻りが可能です。</li>
         </ul>
       </div>
@@ -380,7 +381,7 @@ export class HelpModal {
           </tr>
           <tr style="border-bottom:1px solid rgba(255,255,255,0.08);">
             <td style="padding:4px;"><code>B</code> / <code>T</code> / <code>G</code></td>
-            <td style="padding:4px;">BET切替 / 台揺らし / ガターガード発動</td>
+            <td style="padding:4px;">BET切替 / 台パン(短:軽・長:強) / ガターガード</td>
           </tr>
           <tr style="border-bottom:1px solid rgba(255,255,255,0.08);">
             <td style="padding:4px;"><code>K</code> / <code>?</code>・<code>H</code></td>

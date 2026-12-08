@@ -5,6 +5,7 @@ import {
   JP_POCKETS,
   JP_POCKETS_HIGH_RISK,
   computeUpgradeEffects,
+  type DaipanPower,
   type FieldBallType,
   type JpCourseId,
   type JpPocketDef,
@@ -227,23 +228,29 @@ export class JackpotSystem {
   }
 
   /**
-   * チルト（台揺らし）スキル：アクティブな特殊ボールへ前方インパルスを与える
+   * 台パン（チルト）スキル：アクティブな特殊ボールへ前方インパルスを与える
    */
-  public applyTiltImpulseToBalls(): void {
+  public applyTiltImpulseToBalls(power: DaipanPower = 'light'): void {
+    const scale = power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_IMPULSE_SCALE : 1.0;
+    const maxSpeed =
+      power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_MAX_LINVEL : CONFIG.SKILLS.TILT_MAX_LINVEL;
+    const maxUpVel =
+      power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_MAX_UP_VEL : CONFIG.SKILLS.TILT_MAX_UP_VEL;
+
     for (const slot of this.balls.values()) {
       const m = slot.body.mass();
       slot.body.wakeUp();
       slot.body.applyImpulse(
         {
-          x: (Math.random() - 0.5) * 0.1 * m,
-          y: 0.16 * m,
-          z: 0.46 * m,
+          x: (Math.random() - 0.5) * 0.1 * m * scale,
+          y: 0.16 * m * scale,
+          z: 0.46 * m * scale,
         },
         true
       );
       clampRigidBodyVelocity(slot.body, {
-        maxSpeed: CONFIG.SKILLS.TILT_MAX_LINVEL,
-        maxUpVel: CONFIG.SKILLS.TILT_MAX_UP_VEL,
+        maxSpeed,
+        maxUpVel,
       });
     }
   }

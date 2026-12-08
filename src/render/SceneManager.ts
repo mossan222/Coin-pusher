@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { CONFIG, computeUpgradeEffects } from '../core/Config.ts';
+import { CONFIG, computeUpgradeEffects, type DaipanPower } from '../core/Config.ts';
 import type { QualityPreset, UpgradeLevels } from '../core/GameState.ts';
 import {
   AssetRegistry,
@@ -48,6 +48,16 @@ export class SceneManager {
   private readonly rightTargetRingMat: THREE.MeshStandardMaterial;
   private readonly leftTargetDots: THREE.MeshStandardMaterial[] = [];
   private readonly rightTargetDots: THREE.MeshStandardMaterial[] = [];
+  private readonly daipanShockwaves: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    startScale: number;
+    endScale: number;
+    startOpacity: number;
+  }> = [];
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
@@ -230,6 +240,33 @@ export class SceneManager {
     );
 
     this.victoryParticles = new VictoryParticles(this.scene);
+
+    // 台パン衝撃波リングプール（軽1枚／強2枚展開用）
+    const shockwaveGeo = new THREE.RingGeometry(0.16, 0.25, 32);
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(shockwaveGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.daipanShockwaves.push({
+        mesh,
+        mat,
+        active: false,
+        elapsed: 0,
+        duration: 0.26,
+        startScale: 1,
+        endScale: 4.6,
+        startOpacity: 0.85,
+      });
+    }
 
     // ポストプロセス（Render -> UnrealBloom -> Output）
     this.composer = new EffectComposer(this.renderer);
@@ -474,6 +511,65 @@ export class SceneManager {
   }
 
   /**
+   * 台パンヒット時に手前エッジ上へ衝撃波リングを展開する
+   */
+  public triggerDaipanShockwave(worldX: number, power: DaipanPower): void {
+    const first = this.daipanShockwaves[0];
+    if (first) {
+      first.active = true;
+      first.elapsed = 0;
+      first.duration = power === 'heavy' ? 0.32 : 0.26;
+      first.startScale = 1.0;
+      first.endScale = power === 'heavy' ? 6.5 : 4.6;
+      first.startOpacity = power === 'heavy' ? 0.95 : 0.85;
+      first.mat.color.setHex(0x38bdf8);
+      first.mat.opacity = first.startOpacity;
+      first.mesh.position.set(worldX, 0.08, 1.06);
+      first.mesh.scale.setScalar(first.startScale);
+      first.mesh.visible = true;
+    }
+
+    const second = this.daipanShockwaves[1];
+    if (second) {
+      if (power === 'heavy') {
+        second.active = true;
+        second.elapsed = 0;
+        second.duration = 0.26;
+        second.startScale = 0.7;
+        second.endScale = 4.8;
+        second.startOpacity = 0.95;
+        second.mat.color.setHex(0xfb923c);
+        second.mat.opacity = second.startOpacity;
+        second.mesh.position.set(worldX, 0.085, 1.06);
+        second.mesh.scale.setScalar(second.startScale);
+        second.mesh.visible = true;
+      } else {
+        second.active = false;
+        second.mesh.visible = false;
+      }
+    }
+  }
+
+  /**
+   * シーン内補助エフェクト（台パン衝撃波リングなど）を毎フレーム更新する
+   */
+  public updateEffects(dtSeconds: number): void {
+    for (const sw of this.daipanShockwaves) {
+      if (!sw.active) continue;
+      sw.elapsed += dtSeconds;
+      const t = Math.min(1, sw.elapsed / sw.duration);
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const s = sw.startScale + (sw.endScale - sw.startScale) * easeOut;
+      sw.mesh.scale.setScalar(s);
+      sw.mat.opacity = sw.startOpacity * (1 - t);
+      if (t >= 1) {
+        sw.active = false;
+        sw.mesh.visible = false;
+      }
+    }
+  }
+
+  /**
    * 1フレーム描画を実行する
    */
   public render(): void {
@@ -489,6 +585,13 @@ export class SceneManager {
    */
   public dispose(): void {
     this.resizeObserver.disconnect();
+    for (let i = 0; i < this.daipanShockwaves.length; i++) {
+      const sw = this.daipanShockwaves[i];
+      if (i === 0) {
+        sw.mesh.geometry.dispose();
+      }
+      sw.mat.dispose();
+    }
     this.envRenderTarget.dispose();
     this.composer.dispose();
     this.renderer.dispose();

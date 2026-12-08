@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CONFIG, type BetMultiplier } from '../core/Config.ts';
+import { CONFIG, type BetMultiplier, type DaipanPower } from '../core/Config.ts';
 import { clampRigidBodyVelocity, type PhysicsWorld } from './PhysicsWorld.ts';
 
 export interface MedalMetadata {
@@ -383,9 +383,15 @@ export class MedalPool {
   }
 
   /**
-   * チルト（台揺らし）スキル：下段メダルへ前方斜めインパルスと速度クランプを適用する
+   * 台パン（チルト）スキル：下段メダルへ前方斜めインパルスと速度クランプを適用する
    */
-  public applyTiltImpulse(): number {
+  public applyTiltImpulse(power: DaipanPower = 'light'): number {
+    const scale = power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_IMPULSE_SCALE : 1.0;
+    const maxSpeed =
+      power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_MAX_LINVEL : CONFIG.SKILLS.TILT_MAX_LINVEL;
+    const maxUpVel =
+      power === 'heavy' ? CONFIG.SKILLS.DAIPAN_HEAVY_MAX_UP_VEL : CONFIG.SKILLS.TILT_MAX_UP_VEL;
+
     let affected = 0;
     for (let i = 0; i < this.capacity; i++) {
       const slot = this.slots[i];
@@ -397,15 +403,15 @@ export class MedalPool {
       slot.body.wakeUp();
       slot.body.applyImpulse(
         {
-          x: (Math.random() - 0.5) * 0.08 * m,
-          y: 0.14 * m,
-          z: 0.42 * m,
+          x: (Math.random() - 0.5) * 0.08 * m * scale,
+          y: 0.14 * m * scale,
+          z: 0.42 * m * scale,
         },
         true
       );
       clampRigidBodyVelocity(slot.body, {
-        maxSpeed: CONFIG.SKILLS.TILT_MAX_LINVEL,
-        maxUpVel: CONFIG.SKILLS.TILT_MAX_UP_VEL,
+        maxSpeed,
+        maxUpVel,
       });
       slot.forceSync = true;
       affected += 1;
