@@ -155,29 +155,34 @@ export class CameraDirector {
   }
 
   /**
-   * 酔い対策設定（effectCameraEnabled）を加味した実効カメラモードを返す
+   * 演出カメラ（オート／固定）設定の有効状態を返す
+   */
+  public isEffectCameraEnabled(): boolean {
+    return this.effectCameraEnabled;
+  }
+
+  /**
+   * 酔い対策・固定モード設定（effectCameraEnabled）を加味した実効カメラモードを返す
    */
   public getEffectiveMode(): CameraMode {
     const resolved = this.getResolvedMode();
     if (this.effectCameraEnabled) {
       return resolved;
     }
-    if (
-      resolved === 'JP_ROULETTE' ||
-      resolved === 'JP_COURSE_SELECT' ||
-      resolved === 'TITLE_DEMO' ||
-      resolved === 'BLACKOUT_ZOOM'
-    ) {
+    if (resolved === 'TITLE_DEMO') {
       return resolved;
     }
     return 'PLAY_DEFAULT';
   }
 
   /**
-   * 演出カメラ（ズーム）設定の有効／無効を切り替える
+   * カメラモード（true: オート演出ズーム / false: プレイ視点固定）を切り替える
    */
   public setEffectCameraEnabled(enabled: boolean): void {
     this.effectCameraEnabled = enabled;
+    if (!enabled) {
+      this.fastReturnTimerSec = 0.65;
+    }
     this.syncDatasetMode();
   }
 
@@ -475,6 +480,11 @@ export class CameraDirector {
       return;
     }
 
+    // 固定カメラ時は軽い画面シェイクのみ許容する
+    const fixedScale = this.effectCameraEnabled ? 1.0 : 0.7;
+    offRight *= fixedScale;
+    offUp *= fixedScale;
+
     this.tmpForward.subVectors(this.currentTarget, this.currentPos).normalize();
     this.tmpRight.crossVectors(this.tmpForward, this.worldUp).normalize();
     this.tmpCamUp.crossVectors(this.tmpRight, this.tmpForward).normalize();
@@ -490,6 +500,7 @@ export class CameraDirector {
   private syncDatasetMode(): void {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.cameraMode = this.getEffectiveMode();
+      document.documentElement.dataset.cameraSetting = this.effectCameraEnabled ? 'auto' : 'fixed';
     }
   }
 }

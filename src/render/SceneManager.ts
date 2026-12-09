@@ -189,10 +189,11 @@ export class SceneManager {
       opacity: 0.72,
       roughness: 0.2,
     });
+    const gutterWallX = CONFIG.LOWER_TABLE.WIDTH / 2 + 0.02;
     const shutterGeo = new THREE.BoxGeometry(0.05, 0.36, 1.33);
     for (const sign of [-1, 1] as const) {
       const m = new THREE.Mesh(shutterGeo, this.shutterMat);
-      m.position.set(sign * CONFIG.CABINET.SIDE_WALL_X, -0.60, 0.415);
+      m.position.set(sign * gutterWallX, -0.60, 0.415);
       m.visible = false;
       this.scene.add(m);
       this.shutterMeshes.push(m);
@@ -209,7 +210,7 @@ export class SceneManager {
     });
     for (const sign of [-1, 1] as const) {
       const m = new THREE.Mesh(gutterUpgradeGeo, gutterUpgradeMat);
-      m.position.set(sign * CONFIG.CABINET.SIDE_WALL_X, 0.12, 0.25);
+      m.position.set(sign * gutterWallX, 0.12, 0.25);
       m.visible = false;
       this.scene.add(m);
       this.gutterUpgradeMeshes.push(m);
@@ -502,7 +503,11 @@ export class SceneManager {
         emissiveIntensity: 0.12,
       });
       const dot = new THREE.Mesh(dotGeo, dotMat);
-      dot.position.set((i - 2) * 0.06, CONFIG.TARGETS.BUMPER_RADIUS + 0.075, 0.07);
+      dot.position.set(
+        (i - (CONFIG.TARGETS.HITS_FOR_BUFF - 1) / 2) * 0.055,
+        CONFIG.TARGETS.BUMPER_RADIUS + 0.075,
+        0.07
+      );
       group.add(dot);
       dotOut.push(dotMat);
     }

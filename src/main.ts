@@ -416,7 +416,7 @@ async function bootstrap(): Promise<void> {
           rightBuffSec + CONFIG.TARGETS.BUFF_DURATION_SEC
         );
         soundEngine.playBallWon();
-        hud.showBanner('💰 獲得1.5倍発動！', 'win', 1.5);
+        hud.showBanner(`💰 獲得${CONFIG.TARGETS.COIN_BOOST_MULTIPLIER}倍発動！`, 'win', 1.5);
       } else {
         hud.spawnFloatingGain(`右的 ${rightTargetHits}/${CONFIG.TARGETS.HITS_FOR_BUFF}`);
       }
@@ -682,6 +682,9 @@ async function bootstrap(): Promise<void> {
         settings.shakeAndVibrateEnabled,
         settings.effectCameraEnabled,
         settings.firstPersonArmsEnabled
+      );
+      hud.spawnFloatingGain(
+        settings.effectCameraEnabled ? '📷 カメラ：オート' : '📷 カメラ：固定'
       );
       saveManager.saveNow(gameState, settings);
     },
@@ -1552,6 +1555,7 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    const upgradeEffects = computeUpgradeEffects(gameState.upgrades);
     const { zoneHits, clinkCount } = physicsWorld.step(dtSec, (fixedDt) => {
       physicsElapsedSec += fixedDt;
       latestPusherZ = cabinetColliders.updatePusher(fixedDt, {
@@ -1559,6 +1563,11 @@ async function bootstrap(): Promise<void> {
         wideStroke: leftBuffSec > 0,
       });
       latestShutterY = cabinetColliders.updateGutterShutters(guardShutterProgress);
+      medalPool.applyGutterEdgeDrift(
+        fixedDt,
+        guardRemainSec > 0,
+        upgradeEffects.gutterExtendMeters
+      );
     });
 
     if (guardRemainSec > 0) {
@@ -1652,7 +1661,8 @@ async function bootstrap(): Promise<void> {
         const baseGain = info.betValue * (info.isHeavy ? CONFIG.MEDAL.HEAVY_COST_MULTIPLIER : 1);
         const boosted =
           baseGain * (rightBuffSec > 0 ? CONFIG.TARGETS.COIN_BOOST_MULTIPLIER : 1.0);
-        winFractionBuffer += boosted;
+        const capped = Math.min(CONFIG.MEDAL.MAX_SINGLE_WIN_CREDITS, boosted);
+        winFractionBuffer += capped;
         const finalGain = Math.floor(winFractionBuffer);
         winFractionBuffer -= finalGain;
 

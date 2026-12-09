@@ -86,6 +86,7 @@ export class HudOverlay {
   private readonly comboEl: HTMLElement;
   private readonly floatContainerEl: HTMLElement;
   private readonly blackoutFlashEl: HTMLElement;
+  private readonly cameraModeBtnEl: HTMLButtonElement;
   private readonly muteBtnEl: HTMLButtonElement;
   private readonly shopBtnEl: HTMLButtonElement;
   private readonly modalShopBtnEl: HTMLButtonElement;
@@ -197,7 +198,7 @@ export class HudOverlay {
           <div data-hud="buff-bar" style="display:flex; flex-wrap:wrap; gap:4px; align-items:center; max-width:min(240px, 52vw); pointer-events:none;">
             <span data-hud="challenge-timer" class="cp-nowrap" style="display:none; background:rgba(15,23,42,0.9); border:1px solid #38bdf8; border-radius:999px; color:#7dd3fc; font-size:11.5px; font-weight:900; padding:3px 11px; box-shadow:0 0 12px rgba(56,189,248,0.45);">⏱️ 03:00</span>
             <span data-hud="buff-left" class="cp-nowrap" style="display:none; background:rgba(6,182,212,0.28); border:1px solid #22d3ee; border-radius:999px; color:#cffafe; font-size:10px; font-weight:800; padding:2px 8px;">↔️ 押し出しUP 15s</span>
-            <span data-hud="buff-right" class="cp-nowrap" style="display:none; background:rgba(245,158,11,0.28); border:1px solid #fbbf24; border-radius:999px; color:#fef3c7; font-size:10px; font-weight:800; padding:2px 8px;">💰 獲得1.5倍 15s</span>
+            <span data-hud="buff-right" class="cp-nowrap" style="display:none; background:rgba(245,158,11,0.28); border:1px solid #fbbf24; border-radius:999px; color:#fef3c7; font-size:10px; font-weight:800; padding:2px 8px;">💰 獲得${CONFIG.TARGETS.COIN_BOOST_MULTIPLIER}倍 12s</span>
             <span data-hud="buff-blue" class="cp-nowrap" style="display:none; background:rgba(59,130,246,0.3); border:1px solid #60a5fa; border-radius:999px; color:#dbeafe; font-size:10px; font-weight:800; padding:2px 8px;">🔮 確変ブースト 15s</span>
             <span data-hud="buff-tilt" class="cp-nowrap" style="display:none; background:rgba(220,38,38,0.85); border:1px solid #fca5a5; border-radius:999px; color:#fff; font-size:11px; font-weight:900; padding:3px 10px; box-shadow:0 0 14px rgba(239,68,68,0.8);">⚠️ TILT 6s</span>
           </div>
@@ -224,6 +225,7 @@ export class HudOverlay {
             </div>
 
             <div data-hud="top-actions" style="pointer-events:auto; display:flex; gap:5px;">
+              <button data-hud="camera-mode-btn" type="button" title="カメラモード切替（オート：演出ズームあり / 固定：プレイ視点固定）" aria-label="カメラモード切替" class="cp-nowrap" style="background:rgba(10,15,28,0.82); border:1px solid rgba(56,189,248,0.5); border-radius:8px; color:#e0f2fe; font-size:11px; font-weight:800; cursor:pointer; padding:5px 8px; line-height:1;">📷 オート</button>
               <button data-hud="mute-btn" type="button" title="音声のオン／オフを切り替え" aria-label="音声のオン／オフを切り替え" style="background:rgba(10,15,28,0.82); border:1px solid rgba(255,255,255,0.22); border-radius:8px; color:#f8fafc; font-size:13px; cursor:pointer; padding:5px 8px; line-height:1;">🔊</button>
               <button data-hud="shop-btn" type="button" title="筐体強化ショップを開く (Kキー)" aria-label="筐体強化ショップを開く" style="background:rgba(10,15,28,0.82); border:1px solid rgba(251,191,36,0.52); border-radius:8px; color:#fde047; font-size:13px; cursor:pointer; padding:5px 8px; line-height:1;">🏪</button>
               <button data-hud="help-btn" type="button" title="遊び方・ルールを見る" aria-label="遊び方・ルールを見る" style="background:rgba(10,15,28,0.82); border:1px solid rgba(56,189,248,0.45); border-radius:8px; color:#7dd3fc; font-size:13px; font-weight:900; cursor:pointer; padding:5px 9px; line-height:1;">?</button>
@@ -337,7 +339,7 @@ export class HudOverlay {
             <div style="font-size:12px; font-weight:700; color:#94a3b8;">演出・カメラ</div>
             <div style="display:flex; flex-direction:column; gap:6px;">
               <button data-hud="shake-vibrate-btn" type="button" title="画面シェイクと端末バイブレーションを切り替えます" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">📳 画面シェイク・振動：ON</button>
-              <button data-hud="effect-camera-btn" type="button" title="リーチやブラックアウト時のカメラズームを切り替えます（画面酔い対策）" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">🎥 演出カメラ（ズーム）：ON</button>
+              <button data-hud="effect-camera-btn" type="button" title="カメラモードを切り替えます（オート：リーチやJPで自動ズーム / 固定：標準プレイ視点に固定）" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">📷 カメラ：オート</button>
               <button data-hud="fp-arms-btn" type="button" title="手前の一人称アーム（腕・メダルカップ）表示を切り替えます" style="width:100%; text-align:left; padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#f8fafc; font-size:12px; font-weight:700; cursor:pointer;">🖐️ 一人称アーム表示：ON</button>
             </div>
           </div>
@@ -395,6 +397,7 @@ export class HudOverlay {
     this.comboEl = this.root.querySelector('[data-hud="combo"]') as HTMLElement;
     this.floatContainerEl = this.root.querySelector('[data-hud="floats"]') as HTMLElement;
     this.blackoutFlashEl = this.root.querySelector('[data-hud="flash"]') as HTMLElement;
+    this.cameraModeBtnEl = this.root.querySelector('[data-hud="camera-mode-btn"]') as HTMLButtonElement;
     this.muteBtnEl = this.root.querySelector('[data-hud="mute-btn"]') as HTMLButtonElement;
     this.shopBtnEl = this.root.querySelector('[data-hud="shop-btn"]') as HTMLButtonElement;
     this.modalShopBtnEl = this.root.querySelector('[data-hud="modal-shop-btn"]') as HTMLButtonElement;
@@ -449,6 +452,10 @@ export class HudOverlay {
     stopPointer(this.rechargeBtnEl);
     stopPointer(this.modalEl);
 
+    this.cameraModeBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handlers.onToggleEffectCamera();
+    });
     this.muteBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
       handlers.onToggleMute();
@@ -967,7 +974,7 @@ export class HudOverlay {
     }
 
     if (skill.rightBuffSec > 0) {
-      this.buffRightEl.textContent = `💰 獲得1.5倍 ${Math.ceil(skill.rightBuffSec)}s`;
+      this.buffRightEl.textContent = `💰 獲得${CONFIG.TARGETS.COIN_BOOST_MULTIPLIER}倍 ${Math.ceil(skill.rightBuffSec)}s`;
       this.buffRightEl.style.display = 'inline-block';
     } else {
       this.buffRightEl.style.display = 'none';
@@ -1006,11 +1013,20 @@ export class HudOverlay {
       : 'rgba(255,255,255,0.2)';
     this.shakeVibrateBtnEl.style.color = shakeAndVibrate ? '#e0f2fe' : '#94a3b8';
 
-    this.effectCameraBtnEl.textContent = `🎥 演出カメラ（ズーム）：${effectCamera ? 'ON' : 'OFF'}`;
-    this.effectCameraBtnEl.style.borderColor = effectCamera
-      ? '#38bdf8'
-      : 'rgba(255,255,255,0.2)';
-    this.effectCameraBtnEl.style.color = effectCamera ? '#e0f2fe' : '#94a3b8';
+    this.effectCameraBtnEl.textContent = effectCamera
+      ? '📷 カメラ：オート'
+      : '📷 カメラ：固定';
+    this.effectCameraBtnEl.style.borderColor = effectCamera ? '#38bdf8' : '#fbbf24';
+    this.effectCameraBtnEl.style.color = effectCamera ? '#e0f2fe' : '#fde68a';
+
+    this.cameraModeBtnEl.textContent = effectCamera ? '📷 オート' : '📷 固定';
+    this.cameraModeBtnEl.style.borderColor = effectCamera
+      ? 'rgba(56,189,248,0.55)'
+      : '#fbbf24';
+    this.cameraModeBtnEl.style.color = effectCamera ? '#e0f2fe' : '#fde68a';
+    this.cameraModeBtnEl.style.background = effectCamera
+      ? 'rgba(10,15,28,0.82)'
+      : 'rgba(120,53,15,0.62)';
 
     this.fpArmsBtnEl.textContent = `🖐️ 一人称アーム表示：${firstPersonArms ? 'ON' : 'OFF'}`;
     this.fpArmsBtnEl.style.borderColor = firstPersonArms

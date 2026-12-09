@@ -217,7 +217,7 @@ export class HelpModal {
           <div style="font-weight:800; color:#fbbf24; margin-bottom:6px;">⚡ ヘビーメダル・ジャスト投入・BET倍率</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
             <li><strong>ヘビーメダル：</strong> 投入ボタン長押し（または <code>C</code> / 右クリック長押し）で <strong>3枚消費の大重量メダル</strong> を発射！積み上がった山やボールを強力に押し出せます。</li>
-            <li><strong>ジャスト投入：</strong> プッシャーが最奥へ引き切った瞬間に手動投入すると <strong>JUST!</strong> が発動！ブレを抑えて平積み着地し、ガードゲージが <strong>+8%</strong>（強化で最大+12%）溜まります。</li>
+            <li><strong>ジャスト投入：</strong> プッシャーが最奥へ引き切った瞬間に手動投入すると <strong>JUST!</strong> が発動！ブレを抑えて平積み着地し、ガードゲージが <strong>+7%</strong>（強化で最大+10%）溜まります。</li>
             <li><strong>BET倍率（×1 / ×3 / ×5）：</strong> 下部 <code>BET</code> ボタン（<code>B</code> キー）で切替。倍率に応じてコイン色・配当・確変期待度・JPステップがスケールします。</li>
           </ul>
         </div>
@@ -244,7 +244,7 @@ export class HelpModal {
             <span>→</span>
             <span style="padding:3px 8px; border-radius:999px; background:rgba(225,29,72,0.35); border:1px solid #f43f5e;">🔴 赤</span>
             <span>→</span>
-            <span style="padding:3px 8px; border-radius:999px; background:rgba(245,158,11,0.4); border:1px solid #fbbf24;">🟡 金 (65%+)</span>
+            <span style="padding:3px 8px; border-radius:999px; background:rgba(245,158,11,0.4); border:1px solid #fbbf24;">🟡 金 (50%+)</span>
             <span>／</span>
             <span style="padding:3px 8px; border-radius:999px; background:linear-gradient(90deg, rgba(236,72,153,0.5), rgba(250,204,21,0.5), rgba(6,182,212,0.5)); border:1px solid #fde047;">🌈 虹 (激アツ)</span>
           </div>
@@ -280,7 +280,7 @@ export class HelpModal {
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
           <div style="font-weight:800; color:#f472b6; margin-bottom:6px;">🔥 確変（FEVER）＆ リーチ注目演出</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-            <li><strong>確変モード：</strong> 当選率大幅アップ（継続率 72%〜80%、BET倍率や青ボールで向上）。</li>
+            <li><strong>確変モード：</strong> 当選率大幅アップ（継続率 65%〜75%、BET倍率や青ボールで向上）。</li>
             <li><strong>リーチ注目カメラ：</strong> 左右が揃うとカメラがズーム！ロング／激アツ時は全消灯「ブラックアウト」が発生することも！</li>
           </ul>
         </div>
@@ -292,7 +292,7 @@ export class HelpModal {
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
           <div style="font-weight:800; color:#7dd3fc; margin-bottom:6px;">🔮 特殊ボール 3 種 ＆ JPステップ</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-            <li><strong style="color:#f87171;">🔴 赤ボール：</strong> JPステップ <strong>+2</strong>（BET×5時 +3）＋ 獲得ボーナス。</li>
+            <li><strong style="color:#f87171;">🔴 赤ボール：</strong> JPステップ <strong>+2</strong> ＋ 獲得ボーナス。</li>
             <li><strong style="color:#60a5fa;">🔵 青ボール：</strong> JPステップ +1 ＋ <strong>強制赤保留割り込み追加</strong> ＋ 15秒〜25秒の <strong>確変ブースト</strong>。</li>
             <li><strong style="color:#fb923c;">💣 ボムボール：</strong> 下段最前面到達または落下で <strong>爆発</strong>！周囲のメダルを手前へ吹き飛ばして大量雪崩を誘発します。</li>
             <li><strong>ステップ ${CONFIG.BALL.STEPS_FOR_JP} 到達</strong>（または <code>777</code>）で <strong>JP コース選択</strong> へ突入！</li>
@@ -302,9 +302,9 @@ export class HelpModal {
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
           <div style="font-weight:800; color:#fbbf24; margin-bottom:6px;">🎡 JPコース選択 ＆ ダブルアップ</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-            <li><strong>🛡️ 堅実コース：</strong> ハズレなし（最低 30枚）。GRAND JP＝プログレッシブ全額、MINI＝120枚、逆転昇格率 <strong>18%</strong>。</li>
-            <li><strong>🔥 ハイリスクコース：</strong> OUT（+10枚）がある代わりに <strong>GRAND JP が 2 倍（最大 3,000枚）</strong>、MINI＝180枚、逆転昇格率 <strong>28%</strong>！</li>
-            <li><strong>⚡ 50/50 ダブルアップ：</strong> 通常配当（30/40/60/80枚）停止時に 5 秒間だけ挑戦可能。成功で <strong>2倍</strong>、失敗で 0 枚！</li>
+            <li><strong>🛡️ 堅実コース：</strong> ハズレなし（最低 20枚）。GRAND JP＝プログレッシブ全額、MINI＝80枚、逆転昇格率 <strong>18%</strong>。</li>
+            <li><strong>🔥 ハイリスクコース：</strong> OUT（+5枚）がある代わりに <strong>GRAND JP が 2 倍（最大 2,000枚）</strong>、MINI＝120枚、逆転昇格率 <strong>28%</strong>！</li>
+            <li><strong>⚡ 50/50 ダブルアップ：</strong> 通常配当（20/30/40/55枚）停止時に 5 秒間だけ挑戦可能。成功で <strong>2倍</strong>、失敗で 0 枚！</li>
           </ul>
         </div>
 
@@ -324,15 +324,15 @@ export class HelpModal {
           <div style="font-weight:800; color:#fb923c; margin-bottom:6px;">👊 台パン（軽・強2段階） ＆ 🛡️ ガターガード</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
             <li><strong>👊 台パン（短押し軽／0.4秒長押し強・<code>T</code> キー）：</strong> 一人称アームの拳で筐体を叩き、手前のメダルやボールを前へ押し出します。強台パンは衝撃 <strong>1.45倍</strong> の両手／大振り攻撃！ただし警戒ゲージが 100% に達すると <strong>⚠️ 台パン禁止！TILT発生（6秒停止・獲得0枚）</strong>！</li>
-            <li><strong>🛡️ ガード（<code>G</code> キー）：</strong> ジャスト投入・的当て・コンボ10・大当たりでゲージを溜め、100% で発動。12秒〜18秒間、左右ガターへの横落ちを完全ブロック！</li>
+            <li><strong>🛡️ ガード（<code>G</code> キー）：</strong> ジャスト投入・的当て・コンボ10・大当たりでゲージを溜め、100% で発動。10秒〜15秒間、左右ガターへの横落ちを完全ブロック！</li>
           </ul>
         </div>
 
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
           <div style="font-weight:800; color:#22d3ee; margin-bottom:6px;">🎯 釘ゾーン左右ターゲット（的当てバフ）</div>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
-            <li><strong style="color:#67e8f9;">左の的（5回命中）：</strong> 15秒間 <strong>ワイドプッシュ</strong>（プッシャーの押し出し幅が 1.18m へ拡大）。</li>
-            <li><strong style="color:#fde047;">右の的（5回命中）：</strong> 15秒間 <strong>獲得メダル 1.5 倍</strong>（端数は切り捨てず小数蓄積で正確に加算）。</li>
+            <li><strong style="color:#67e8f9;">左の的（6回命中）：</strong> 12秒間 <strong>ワイドプッシュ</strong>（プッシャーの押し出し幅が 1.18m へ拡大）。</li>
+            <li><strong style="color:#fde047;">右の的（6回命中）：</strong> 12秒間 <strong>獲得メダル 1.35 倍</strong>（端数は切り捨てず小数蓄積で正確に加算）。</li>
           </ul>
         </div>
 
@@ -340,7 +340,7 @@ export class HelpModal {
           <div style="font-weight:800; color:#fde047; margin-bottom:6px;">🏪 筐体強化ショップ（フリーモード専用 / <code>K</code> キー）</div>
           <p style="margin:0 0 6px;">獲得メダルを使って 5 項目を Lv.5 まで恒久強化できます（チャレンジモード中は全項目 Lv.0 固定）。</p>
           <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:3px; font-size:12px;">
-            <li><strong>チャッカー幅拡大</strong> / <strong>プッシャー速度</strong>（上限 1.30x） / <strong>ガター幅縮小</strong></li>
+            <li><strong>チャッカー幅拡大</strong> / <strong>プッシャー速度</strong>（上限 1.25x） / <strong>ガター幅縮小</strong></li>
             <li><strong>特殊ボール強化</strong>（ボム率・青時間） / <strong>スキル＆耐チルト</strong></li>
           </ul>
         </div>
@@ -348,7 +348,7 @@ export class HelpModal {
         <div style="background:rgba(30,41,59,0.72); border-radius:10px; padding:11px 12px;">
           <div style="font-weight:800; color:#c084fc; margin-bottom:6px;">⏱️ 3分間チャレンジスコア計算</div>
           <p style="margin:0; font-size:12px;"><code>獲得枚数×10 ＋ 残り秒数×5 ＋ JP回数×500 ＋ ジャスト×15 ＋ 最大コンボ×8</code></p>
-          <p style="margin:4px 0 0; font-size:11.5px; color:#94a3b8;">ランク判定：S (10,000+) / A (6,000+) / B (3,000+) / C</p>
+          <p style="margin:4px 0 0; font-size:11.5px; color:#94a3b8;">ランク判定：S (7,500+) / A (4,500+) / B (2,200+) / C</p>
         </div>
       `;
     }
@@ -358,7 +358,7 @@ export class HelpModal {
         <div style="font-weight:800; color:#7dd3fc; margin-bottom:6px;">🎛️ 設定（画面右上の ⚙️ から変更可能）</div>
         <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
           <li><strong>画面シェイク・振動：</strong> 演出や台パン時の画面振動・スマホバイブを切り替えます。</li>
-          <li><strong>演出カメラ（ズーム）：</strong> リーチや雪崩ズームを OFF にして画面酔いを抑えられます。</li>
+          <li><strong>カメラ（オート / 固定）：</strong> オート（リーチ・JPで自動ズーム）と固定（演出中も標準プレイアングルに固定）を切替可能。画面右上の 📷 ボタンからもワンタップで切替できます。</li>
           <li><strong>一人称アーム表示（ON / OFF）：</strong> 手前に表示される腕とメダルカップの表示を切り替えます（OFF でも台パンは即時発動）。</li>
           <li><strong>描画品質 / 音量 / タイトル復帰：</strong> 画質・BGM/SE音量調整やタイトルへの戻りが可能です。</li>
         </ul>

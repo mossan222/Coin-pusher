@@ -473,11 +473,12 @@ export class MedalPool {
    * ガターシャッター展開中に境界上のメダルを内側へ穏やかに押し戻す
    */
   public nudgeMedalsInsideShutters(): void {
+    const thresholdX = CONFIG.LOWER_TABLE.WIDTH / 2 - 0.14;
     for (let i = 0; i < this.capacity; i++) {
       const slot = this.slots[i];
       if (!slot.active || !slot.body) continue;
       const pos = slot.body.translation();
-      if (Math.abs(pos.x) > 1.56 && pos.y < 0.42 && pos.z > -0.28 && pos.z < 1.10) {
+      if (Math.abs(pos.x) > thresholdX && pos.y < 0.42 && pos.z > -0.28 && pos.z < 1.10) {
         const inwardSign = pos.x > 0 ? -1 : 1;
         const m = slot.body.mass();
         slot.body.wakeUp();
@@ -488,6 +489,44 @@ export class MedalPool {
         });
         slot.forceSync = true;
       }
+    }
+  }
+
+  /**
+   * ガター未保護かつ左右寄りで動いているメダルへ自然な外側傾斜ドリフトを加える
+   */
+  public applyGutterEdgeDrift(
+    fixedDt: number,
+    guardActive: boolean,
+    gutterExtendMeters: number
+  ): void {
+    if (guardActive) return;
+    const minDriftZ = -0.15 + gutterExtendMeters * 0.65;
+    const startX = CONFIG.LOWER_TABLE.GUTTER_DRIFT_START_X;
+    const span = Math.max(0.1, CONFIG.LOWER_TABLE.WIDTH / 2 - startX);
+
+    for (let i = 0; i < this.capacity; i++) {
+      const slot = this.slots[i];
+      if (!slot.active || !slot.body || slot.body.isSleeping()) continue;
+
+      const pos = slot.body.translation();
+      if (pos.y <= -0.05 || pos.y >= 0.30) continue;
+      if (pos.z <= minDriftZ || pos.z >= 1.06) continue;
+
+      const absX = Math.abs(pos.x);
+      if (absX <= startX) continue;
+
+      const vel = slot.body.linvel();
+      if (vel.x * vel.x + vel.z * vel.z <= 0.0016) continue;
+
+      const edgeFactor = Math.min(1, (absX - startX) / span);
+      const accelX =
+        CONFIG.LOWER_TABLE.GUTTER_DRIFT_BASE_ACCEL +
+        CONFIG.LOWER_TABLE.GUTTER_DRIFT_EDGE_ACCEL * edgeFactor;
+      slot.body.applyImpulse(
+        { x: Math.sign(pos.x) * accelX * fixedDt * slot.body.mass(), y: 0, z: 0 },
+        false
+      );
     }
   }
 

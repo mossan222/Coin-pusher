@@ -36,11 +36,11 @@ export class CabinetColliders {
     const world = physics.world;
     const sensorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
 
-    // 手前落下：獲得センサー（WinZone）
+    // 手前落下：獲得センサー（WinZone — 左右ガター溝とは分離）
     const winDepth = CONFIG.ZONES.WIN_MAX_Z - CONFIG.ZONES.WIN_MIN_Z;
     const winCenterZ = (CONFIG.ZONES.WIN_MIN_Z + CONFIG.ZONES.WIN_MAX_Z) / 2;
     const winDesc = RAPIER.ColliderDesc.cuboid(
-      (CONFIG.LOWER_TABLE.WIDTH + 0.16) / 2,
+      CONFIG.LOWER_TABLE.WIDTH / 2,
       CONFIG.ZONES.WIN_HEIGHT / 2,
       winDepth / 2
     )
@@ -199,10 +199,11 @@ export class CabinetColliders {
    * 左右ガター境界の昇降式キネマティック・シャッターを構築する
    */
   private createGutterShutters(world: RAPIER.World): void {
+    const gutterWallX = CONFIG.LOWER_TABLE.WIDTH / 2 + 0.02;
     for (const sign of [-1, 1] as const) {
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
-          sign * CONFIG.CABINET.SIDE_WALL_X,
+          sign * gutterWallX,
           -0.60,
           0.415
         )
@@ -287,9 +288,10 @@ export class CabinetColliders {
 
     if (effects.gutterExtendMeters > 0.001) {
       const len = effects.gutterExtendMeters;
+      const gutterWallX = CONFIG.LOWER_TABLE.WIDTH / 2 + 0.02;
       for (const sign of [-1, 1] as const) {
         const desc = RAPIER.ColliderDesc.cuboid(0.025, 0.12, len / 2)
-          .setTranslation(sign * CONFIG.CABINET.SIDE_WALL_X, 0.12, 0.25 + len / 2)
+          .setTranslation(sign * gutterWallX, 0.12, 0.25 + len / 2)
           .setFriction(0.08)
           .setRestitution(0.12);
         const col = this.physics.world.createCollider(desc, this.gutterUpgradeFixedBody);
@@ -304,10 +306,11 @@ export class CabinetColliders {
   public updateGutterShutters(progress: number): number {
     const clamped = Math.max(0, Math.min(1, progress));
     const yPos = -0.60 + (0.17 - -0.60) * clamped;
+    const gutterWallX = CONFIG.LOWER_TABLE.WIDTH / 2 + 0.02;
     const signs = [-1, 1] as const;
     for (let i = 0; i < this.shutterBodies.length; i++) {
       this.shutterBodies[i].setNextKinematicTranslation({
-        x: signs[i] * CONFIG.CABINET.SIDE_WALL_X,
+        x: signs[i] * gutterWallX,
         y: yPos,
         z: 0.415,
       });

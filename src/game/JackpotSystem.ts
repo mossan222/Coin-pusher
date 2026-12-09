@@ -340,9 +340,9 @@ export class JackpotSystem {
   private resolveBallWinReward(ballType: FieldBallType, x: number, z: number): void {
     const blocked = this.isWinBlockedChecker?.() ?? false;
     const bet = this.gameState.betMultiplier;
-    const bonusMult = bet === 5 ? 3 : bet === 3 ? 2 : 1;
-    const bonus = blocked ? 0 : CONFIG.BALL.STEP_BONUS * bonusMult;
-    const stepAdd = ballType === 'red' ? (bet === 5 ? 3 : 2) : bet === 5 ? 2 : 1;
+    const bonusMult = bet === 5 ? 2.5 : bet === 3 ? 1.5 : 1;
+    const bonus = blocked ? 0 : Math.round(CONFIG.BALL.STEP_BONUS * bonusMult);
+    const stepAdd = ballType === 'red' ? 2 : 1;
 
     if (bonus > 0) {
       this.gameState.recordWin(bonus);

@@ -58,9 +58,9 @@ export class JpCourseModal {
               <span style="font-size:10px; font-weight:800; color:#bae6fd; background:rgba(2,132,199,0.45); border-radius:6px; padding:2px 6px;">安定配当</span>
             </div>
             <div style="font-size:11.5px; color:#e2e8f0; line-height:1.45;">
-              <div>・ハズレなし（最低 30枚）</div>
-              <div>・GRAND JP：<strong data-jp-ui="stable-grand" style="color:#fde047;">300枚</strong></div>
-              <div>・MINI JP：120枚 ／ 逆転昇格率：<strong>18%</strong></div>
+              <div>・ハズレなし（最低 20枚）</div>
+              <div>・GRAND JP：<strong data-jp-ui="stable-grand" style="color:#fde047;">220枚</strong></div>
+              <div>・MINI JP：80枚 ／ 逆転昇格率：<strong>18%</strong></div>
             </div>
           </button>
 
@@ -70,9 +70,9 @@ export class JpCourseModal {
               <span style="font-size:10px; font-weight:800; color:#fef08a; background:rgba(217,119,6,0.65); border-radius:6px; padding:2px 6px;">JP 2倍!</span>
             </div>
             <div style="font-size:11.5px; color:#f5d0fe; line-height:1.45;">
-              <div>・OUT（+10枚）あり／通常配当UP</div>
-              <div>・GRAND JP ×2：<strong data-jp-ui="highrisk-grand" style="color:#fde047;">600枚</strong></div>
-              <div>・MINI JP：180枚 ／ 逆転昇格率：<strong style="color:#fde047;">28%</strong></div>
+              <div>・OUT（+5枚）あり／通常配当UP</div>
+              <div>・GRAND JP ×2：<strong data-jp-ui="highrisk-grand" style="color:#fde047;">440枚</strong></div>
+              <div>・MINI JP：120枚 ／ 逆転昇格率：<strong style="color:#fde047;">28%</strong></div>
             </div>
           </button>
         </div>

@@ -545,25 +545,25 @@ export class SlotSystem {
     betValue: BetMultiplier = 1,
     stockLevel: StockLevel = 1
   ): SpinOutcome {
-    const betRateFactor = betValue === 5 ? 1.3 : betValue === 3 ? 1.15 : 1.0;
+    const betRateFactor = betValue === 5 ? 1.18 : betValue === 3 ? 1.08 : 1.0;
     const baseRate = isFever ? CONFIG.SLOT.WIN_RATE_FEVER : CONFIG.SLOT.WIN_RATE_NORMAL;
     let winRate: number;
     if (stockLevel >= 4) {
-      winRate = isFever ? 0.75 : 0.65;
+      winRate = isFever ? 0.62 : 0.50;
     } else if (stockLevel === 3) {
-      winRate = Math.min(isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 2.8 * betRateFactor);
+      winRate = Math.min(isFever ? 0.48 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 2.6 * betRateFactor);
     } else if (stockLevel === 2) {
-      winRate = Math.min(isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 1.6 * betRateFactor);
+      winRate = Math.min(isFever ? 0.45 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL, baseRate * 1.5 * betRateFactor);
     } else {
       winRate = Math.min(
-        isFever ? 0.45 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
+        isFever ? 0.38 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
         baseRate * betRateFactor
       );
     }
     if (this.blueBallBuffTimerSec > 0 && stockLevel < 4) {
       winRate = Math.min(
-        isFever ? 0.55 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
-        winRate + 0.10
+        isFever ? 0.48 : CONFIG.SLOT.MAX_WIN_RATE_NORMAL,
+        winRate + 0.07
       );
     }
 
@@ -576,11 +576,11 @@ export class SlotSystem {
       let nextFever = isFever;
 
       if (isFever) {
-        const blueKeepBonus = this.blueBallBuffTimerSec > 0 ? 0.08 : 0;
+        const blueKeepBonus = this.blueBallBuffTimerSec > 0 ? 0.06 : 0;
         const keepRate = Math.min(
           CONFIG.SLOT.MAX_FEVER_KEEP_RATE,
           CONFIG.SLOT.FEVER_KEEP_RATE +
-            (betValue === 5 ? 0.08 : betValue === 3 ? 0.04 : 0) +
+            (betValue === 5 ? 0.06 : betValue === 3 ? 0.03 : 0) +
             blueKeepBonus
         );
         const r = Math.random();
